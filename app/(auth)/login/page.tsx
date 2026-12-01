@@ -24,7 +24,7 @@ import { isKnownRole } from '@/constants/roles';
 import { popup } from '@/lib/popup';
 import type { AuthResponse } from '@/types';
 import { passwordProblem } from '@/lib/password-rules';
-import { forgetRememberedBrowser, saveRememberedBrowser } from '@/lib/remembered-browser';
+import { emailFromIdToken, forgetRememberedBrowser, saveRememberedBrowser } from '@/lib/remembered-browser';
 
 const loginSchema = z.object({
   email: z.string().email('Invalid email address'),
@@ -46,15 +46,25 @@ const mfaSchema = z.object({
   code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'),
 });
 
+const linkSchema = z.object({
+  password: z.string().min(1, 'Enter your password'),
+});
+
 type LoginFormData = z.infer<typeof loginSchema>;
 type NewPasswordFormData = z.infer<typeof newPasswordSchema>;
 type MfaFormData = z.infer<typeof mfaSchema>;
+type LinkFormData = z.infer<typeof linkSchema>;
 
-/** A step Cognito asks for before it issues a session. */
+/**
+ * A step to take before a session is issued. 'link_google' is a Google sign-in for an account
+ * that already has its own password: typing that password once adds Google to the same account.
+ */
 interface PendingChallenge {
-  kind: 'new_password' | 'mfa';
+  kind: 'new_password' | 'mfa' | 'link_google';
   session: string;
   email: string;
+  /** link_google only: the Google ID token to send again with the password. */
+  idToken?: string;
 }
 
 /**
@@ -76,6 +86,7 @@ export default function LoginPage() {
   const loginForm = useForm<LoginFormData>({ resolver: zodResolver(loginSchema) });
   const newPwForm = useForm<NewPasswordFormData>({ resolver: zodResolver(newPasswordSchema) });
   const mfaForm = useForm<MfaFormData>({ resolver: zodResolver(mfaSchema) });
+  const linkForm = useForm<LinkFormData>({ resolver: zodResolver(linkSchema) });
 
   useEffect(() => {
     try {
@@ -208,6 +219,13 @@ export default function LoginPage() {
       const backendMsg = err?.backendMessage ?? body?.message ?? body?.error;
       console.error('[GOOGLE-LOGIN] failed — status:', status);
 
+      if (status === 409 && body?.linkable) {
+        // The account already has its own password: ask for it once to add Google to it.
+        linkForm.reset();
+        setChallenge({ kind: 'link_google', session: '', email: emailFromIdToken(idToken), idToken });
+        return;
+      }
+
       const rawError = String(backendMsg ?? '');
       if (rawError.includes('ResourceNotFoundException') || rawError.includes('does not exist') || rawError.includes('User pool client')) {
         popup.error('Backend misconfiguration: Cognito User Pool Client not found. Contact your administrator.');
@@ -222,6 +240,30 @@ export default function LoginPage() {
       } else {
         popup.error(backendMsg ?? getFriendlyErrorMessage(err, 'Google sign-in failed.'));
       }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const onLinkSubmit = async (data: LinkFormData) => {
+    if (!challenge?.idToken) return;
+    setIsLoading(true);
+    try {
+      // Same as any sign-in from here: the authenticator code is asked for when it is on.
+      const result = await authService.loginWithGoogle(challenge.idToken, data.password);
+      if (!result.ChallengeName) popup.success('Google sign-in added to your account.');
+      handleAuthResult(result, challenge.email);
+    } catch (err: any) {
+      const status = err?.response?.status;
+      const msg = err?.backendMessage ?? err?.response?.data?.error;
+      if (status === 401 && err?.response?.data?.code !== 'WRONG_PASSWORD') {
+        // The Google sign-in itself has expired: start again.
+        setChallenge(null);
+        popup.error('Your Google sign-in has expired. Please sign in with Google again.');
+      } else {
+        popup.error(msg || 'Could not add Google sign-in. Please try again.');
+      }
+      linkForm.reset();
     } finally {
       setIsLoading(false);
     }
@@ -288,12 +330,16 @@ export default function LoginPage() {
                     </div>
                   </div>
                   <h1 className="text-2xl font-semibold tracking-tight">
-                    {challenge.kind === 'mfa' ? 'Two-factor authentication' : 'Set your password'}
+                    {challenge.kind === 'mfa'
+                      ? 'Two-factor authentication'
+                      : challenge.kind === 'link_google' ? 'Add Google sign-in' : 'Set your password'}
                   </h1>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {challenge.kind === 'mfa'
                       ? 'Enter the 6-digit code from your authenticator app.'
-                      : 'You received a temporary password. Create a permanent one to continue.'}
+                      : challenge.kind === 'link_google'
+                        ? 'This account already has a password. Enter it once to also sign in with Google.'
+                        : 'You received a temporary password. Create a permanent one to continue.'}
                   </p>
                 </motion.div>
               ) : (
@@ -358,6 +404,49 @@ export default function LoginPage() {
                   <p className="text-center text-xs text-muted-foreground">
                     Lost your phone? Ask your administrator to reset your account.
                   </p>
+                  {backToLogin}
+                </motion.form>
+              ) : challenge?.kind === 'link_google' ? (
+                <motion.form
+                  key="link-google-form"
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -20 }}
+                  onSubmit={linkForm.handleSubmit(onLinkSubmit)}
+                  className="space-y-4"
+                >
+                  {challenge.email && (
+                    <p className="text-sm text-muted-foreground">
+                      Signing in as <span className="font-medium text-foreground">{challenge.email}</span>
+                    </p>
+                  )}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="link-password">Your EntryFlow password</Label>
+                      <Link href="/forgot-password" className="text-sm text-primary hover:underline">
+                        Forgot password?
+                      </Link>
+                    </div>
+                    <PasswordInput
+                      showLeftIcon
+                      id="link-password"
+                      autoComplete="current-password"
+                      autoFocus
+                      {...linkForm.register('password')}
+                      disabled={isLoading}
+                    />
+                    {linkForm.formState.errors.password && (
+                      <p className="text-sm text-destructive">{linkForm.formState.errors.password.message}</p>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    After this you can sign in either way: Google, or your email and password. If you use an
+                    authenticator app, it still asks for your code.
+                  </p>
+                  <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
+                    {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Add Google &amp; Sign In
+                  </Button>
                   {backToLogin}
                 </motion.form>
               ) : challenge?.kind === 'new_password' ? (

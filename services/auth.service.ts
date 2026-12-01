@@ -26,12 +26,20 @@ export type Reauth =
 // hand back the raw response. Callers persist a session via useAuthStore().login()/setTokens().
 
 export const authService = {
-  /** Exchange a Google ID token (from Google Identity Services) for this app's session. */
-  async loginWithGoogle(idToken: string): Promise<LoginResponse> {
+  /**
+   * Exchange a Google ID token (from Google Identity Services) for this app's session.
+   * `password` links Google to an account that already has its own password: the backend
+   * answers 409 { code: 'USE_PASSWORD', linkable: true } until it is given once.
+   */
+  async loginWithGoogle(idToken: string, password?: string): Promise<LoginResponse> {
     try {
       // A browser this person asked to remember skips the code here too.
       const device = rememberedBrowserFor(emailFromIdToken(idToken));
-      const { data } = await api.post<LoginResponse>(API_ENDPOINTS.AUTH.GOOGLE, device ? { idToken, device } : { idToken });
+      const { data } = await api.post<LoginResponse>(API_ENDPOINTS.AUTH.GOOGLE, {
+        idToken,
+        ...(device ? { device } : {}),
+        ...(password ? { password } : {}),
+      });
       return data;
     } catch (err: any) {
       console.error('[GOOGLE] HTTP error ←', err?.response?.status, JSON.stringify(err?.response?.data));
