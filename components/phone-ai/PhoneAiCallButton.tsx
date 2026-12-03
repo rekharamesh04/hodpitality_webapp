@@ -61,6 +61,8 @@ export function PhoneAiCallButton() {
     // Show whatever the AI saved.
     qc.invalidateQueries({ queryKey: QUERY_KEYS.APPOINTMENTS });
     qc.invalidateQueries({ queryKey: QUERY_KEYS.GUESTS });
+    // The call log is written a few seconds after the call ends.
+    window.setTimeout(() => qc.invalidateQueries({ queryKey: ['phone-calls'] }), 5000);
   }, [qc, release]);
 
   // Hang up if the page is left mid-call.
@@ -172,7 +174,8 @@ export function PhoneAiCallButton() {
             {phase === 'ended' && (
               <span>
                 Call ended ({callClock(seconds)}). Calendar and patients refreshed —{' '}
-                <Link href="/calendar" className="font-medium underline">open Calendar</Link>.
+                <Link href="/calendar" className="font-medium underline">open Calendar</Link> or the{' '}
+                <Link href="/phone-calls" className="font-medium underline">call log</Link>.
               </span>
             )}
             {phase === 'error' && <span className="text-destructive">{error}</span>}

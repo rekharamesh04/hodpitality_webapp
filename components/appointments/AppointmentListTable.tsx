@@ -12,6 +12,8 @@ import { cn, formatTimeLabel, addMinutesToTime, getFriendlyErrorMessage, getStat
 import { APPOINTMENT_STATUS_STYLES, APPOINTMENT_STATUS_LABELS } from '@/constants/appointment';
 import type { Appointment } from '@/types';
 import { useTerminology } from '@/hooks';
+import { bookedByPhoneAi } from '@/lib/phone-ai';
+import { PhoneAiChip } from '@/components/phone-ai/PhoneAiChip';
 
 interface AppointmentListTableProps {
   appointments: Appointment[];
@@ -85,7 +87,12 @@ export function AppointmentListTable({
               className={onSelect ? 'cursor-pointer' : undefined}
               onClick={() => onSelect?.(a)}
             >
-              <TableCell className="font-medium">{a.customerName ?? a.guestName ?? '—'}</TableCell>
+              <TableCell className="font-medium">
+                <span className="inline-flex items-center gap-1.5">
+                  {a.customerName ?? a.guestName ?? '—'}
+                  {bookedByPhoneAi(a.notes) && <PhoneAiChip />}
+                </span>
+              </TableCell>
               <TableCell>{a.serviceName ?? a.service ?? '—'}</TableCell>
               <TableCell className="hidden sm:table-cell">{a.staffName ?? '—'}</TableCell>
               <TableCell className="hidden md:table-cell">
