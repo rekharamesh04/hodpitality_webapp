@@ -37,6 +37,11 @@ function contentSecurityPolicy(): string {
       "https://s3.us-east-2.amazonaws.com",
       "https://accounts.google.com",
       "https://login.microsoftonline.com",
+      // TEMPORARY Phone AI test call (lib/phone-ai.ts): the Lambda that starts it, and the
+      // Amazon Chime audio servers Amazon Connect web calling runs on.
+      "https://c5rzvbummlxchgbmpowah7rtpa0jsabo.lambda-url.us-west-2.on.aws",
+      "https://*.chime.aws",
+      "wss://*.chime.aws",
       ...(isDev ? ["ws:", "http://localhost:*"] : []),
     ],
     "media-src": ["'self'", "blob:", "mediastream:"],
@@ -61,10 +66,12 @@ const securityHeaders = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   // The camera is used by the kiosk and face enrolment, on this site only. Location, on this site
   // only, for organisations that limit desk staff to their clinics (a phone off the clinic's Wi-Fi
-  // proves it is at the clinic; the position is compared once and never stored). Nothing else.
+  // proves it is at the clinic; the position is compared once and never stored). The microphone,
+  // on this site only, for the TEMPORARY Phone AI test call (lib/phone-ai.ts); the browser still
+  // asks the user before it is used. Nothing else.
   {
     key: "Permissions-Policy",
-    value: "camera=(self), microphone=(), geolocation=(self), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()",
+    value: "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()",
   },
   // Google and Microsoft sign-in open pop-ups that report back to this window.
   { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
