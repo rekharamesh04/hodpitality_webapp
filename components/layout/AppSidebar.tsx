@@ -15,11 +15,8 @@ import { PLATFORM_HOME } from '@/constants/navigation';
 import { industryPack, normalizeIndustry } from '@/constants/industry';
 import { industryIcon } from '@/constants/industry-icons';
 import type { Company } from '@/types';
-import { useActingTenant, usePlatformMode } from '@/store/platform-scope-store';
+import { usePlatformMode } from '@/store/platform-scope-store';
 import { cn } from '@/lib/utils';
-import { PhoneCall } from 'lucide-react';
-import { isOrgAdmin } from '@/constants/roles';
-import { phoneAiCallAvailable } from '@/lib/phone-ai';
 
 export function BrandMark({ className, alwaysShowName }: { className?: string; alwaysShowName?: boolean }) {
   return (
@@ -120,13 +117,7 @@ export function SidebarNav() {
   const navGroups = toGroups(getVisibleNavSections(user?.role, industry, { platformMode }));
   const workspaces = platformMode ? industryWorkspaces(companies) : null;
   // Right under the overview, so each industry is one click from anywhere on the platform.
-  const baseGroups = workspaces ? [navGroups[0], workspaces, ...navGroups.slice(1)] : navGroups;
-  // TEMPORARY: the Phone AI call log, for administrators of the test clinic only (lib/phone-ai.ts).
-  const tenant = useActingTenant();
-  const phoneAi = phoneAiCallAvailable(tenant) && isOrgAdmin(user?.role);
-  const groups = phoneAi
-    ? [...baseGroups, { label: 'Phone AI (test)', items: [{ label: 'Phone AI calls', href: '/phone-calls', icon: PhoneCall, description: 'Every call to the AI receptionist test line' } as NavItem] }]
-    : baseGroups;
+  const groups = workspaces ? [navGroups[0], workspaces, ...navGroups.slice(1)] : navGroups;
 
   return (
     <div className="space-y-5">

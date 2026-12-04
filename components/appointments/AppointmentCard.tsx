@@ -6,8 +6,6 @@ import { APPOINTMENT_STATUS_STYLES, APPOINTMENT_STATUS_LABELS } from '@/constant
 import { tierBadgeClass } from '@/constants/customer';
 import { useIndustry, useTerminology } from '@/hooks';
 import type { Appointment } from '@/types';
-import { bookedByPhoneAi } from '@/lib/phone-ai';
-import { PhoneAiChip } from '@/components/phone-ai/PhoneAiChip';
 
 interface AppointmentCardProps {
   appointment: Appointment;
@@ -35,7 +33,6 @@ export function AppointmentCard({ appointment: a, onClick, className, showStaff 
     >
       <div className="flex shrink-0 items-center justify-between gap-1">
         <span className="truncate font-semibold leading-tight">{customerLabel}</span>
-        {bookedByPhoneAi(a.notes) && <PhoneAiChip />}
         {a.customerTier && (
           <span className={cn('shrink-0 rounded-full border px-1.5 py-0 text-[10px] font-semibold leading-tight', tierBadgeClass(a.customerTier, industry))}>
             {a.customerTier}
