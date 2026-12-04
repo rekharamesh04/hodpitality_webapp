@@ -5,6 +5,7 @@ import { AppHeader } from '@/components/layout/AppHeader';
 import { AppSidebar } from '@/components/layout/AppSidebar';
 import { MobileNavDrawer, MobileTabBar } from '@/components/layout/MobileNav';
 import { CommandPalette } from '@/components/common/CommandPalette';
+import { PhoneAiCallButton } from '@/components/phone-ai/PhoneAiCallButton';
 import { Loading } from '@/components/common/Loading';
 import { ModuleGate } from '@/components/layout/ModuleGate';
 import { useAuthStore } from '@/store';
@@ -61,6 +62,8 @@ export default function DashboardLayout({
 
       <MobileTabBar />
       <CommandPalette />
+      {/* TEMPORARY: Phone AI test call, shown only in the Zocdoc Test Clinic (lib/phone-ai.ts). */}
+      <PhoneAiCallButton />
     </div>
   );
 }

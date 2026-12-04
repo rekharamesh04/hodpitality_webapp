@@ -40,6 +40,11 @@ function contentSecurityPolicy(): string {
       "https://entryflow-connect-health-test-117984641938.s3.us-west-2.amazonaws.com",
       "https://accounts.google.com",
       "https://login.microsoftonline.com",
+      // TEMPORARY Phone AI test call (lib/phone-ai.ts): the Lambda that starts it, and the
+      // Amazon Chime audio servers Amazon Connect web calling runs on.
+      "https://rwozyffk7amlc7jnljviowupuq0zoysg.lambda-url.us-west-2.on.aws",
+      "https://*.chime.aws",
+      "wss://*.chime.aws",
       ...(isDev ? ["ws:", "http://localhost:*"] : []),
     ],
     "media-src": ["'self'", "blob:", "mediastream:"],
@@ -65,8 +70,8 @@ const securityHeaders = [
   // The camera is used by the kiosk and face enrolment, on this site only. Location, on this site
   // only, for organisations that limit desk staff to their clinics (a phone off the clinic's Wi-Fi
   // proves it is at the clinic; the position is compared once and never stored). The microphone, on
-  // this site only, for AI notes in the Consultation room (the browser still asks the doctor first).
-  // Nothing else.
+  // this site only, for AI notes in the Consultation room and the Phone AI test call
+  // (lib/phone-ai.ts); the browser still asks first. Nothing else.
   {
     key: "Permissions-Policy",
     value: "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()",
