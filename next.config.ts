@@ -35,6 +35,9 @@ function contentSecurityPolicy(): string {
       "https://*.execute-api.us-east-2.amazonaws.com",
       "https://*.s3.us-east-2.amazonaws.com",
       "https://s3.us-east-2.amazonaws.com",
+      // AI notes: the consultation recording goes straight to this one bucket (us-west-2, Amazon
+      // Connect Health) through a one-file upload link. See lib/ai-notes.ts.
+      "https://entryflow-connect-health-test-117984641938.s3.us-west-2.amazonaws.com",
       "https://accounts.google.com",
       "https://login.microsoftonline.com",
       ...(isDev ? ["ws:", "http://localhost:*"] : []),
@@ -61,10 +64,12 @@ const securityHeaders = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   // The camera is used by the kiosk and face enrolment, on this site only. Location, on this site
   // only, for organisations that limit desk staff to their clinics (a phone off the clinic's Wi-Fi
-  // proves it is at the clinic; the position is compared once and never stored). Nothing else.
+  // proves it is at the clinic; the position is compared once and never stored). The microphone, on
+  // this site only, for AI notes in the Consultation room (the browser still asks the doctor first).
+  // Nothing else.
   {
     key: "Permissions-Policy",
-    value: "camera=(self), microphone=(), geolocation=(self), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()",
+    value: "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()",
   },
   // Google and Microsoft sign-in open pop-ups that report back to this window.
   { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },

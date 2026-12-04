@@ -16,6 +16,7 @@ import { TableSkeleton } from '@/components/common/SkeletonLoader';
 import { PrescriptionFormDialog } from '@/components/dialogs/PrescriptionFormDialog';
 import { PriorityBadge } from '@/components/opd/PriorityPicker';
 import { SchoolNotesCard } from '@/components/school-notes/SchoolNotesCard';
+import { AiNotesPanel } from '@/components/ai-notes/AiNotesPanel';
 import { useAppointments } from '@/hooks/useAppointments';
 import { useCallIn, useFinishConsultation, useSaveConsultNotes } from '@/hooks/useOpd';
 import { usePrescriptions } from '@/hooks/usePrescriptions';
@@ -263,6 +264,18 @@ function CurrentPatient({
             <p className="mt-1 text-sm text-muted-foreground">Not triaged — no vitals recorded.</p>
           )}
         </section>
+
+        {/* AI notes (Amazon Connect Health) — shown only where the API offers it. The doctor reviews the
+            draft; "Use this note" adds it to the notes below and saves them the usual way. */}
+        <AiNotesPanel
+          appointmentId={a.id}
+          notes={notes}
+          onUseNote={(text) => {
+            const next = notes.trim() ? `${notes.trim()}\n\n${text}` : text;
+            setNotes(next);
+            onSaveNotes(next);
+          }}
+        />
 
         {/* 1. Notes */}
         <section className="space-y-2">
