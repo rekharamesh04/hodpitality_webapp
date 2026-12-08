@@ -43,7 +43,7 @@ import { getInitials, formatDate, isValidEmail, getFriendlyErrorMessage } from '
 import type { CreateCompanyPayload, UpdateCompanyPayload } from '@/services/company.service';
 import type { Company } from '@/types';
 import {
-  AVAILABLE_INDUSTRIES, industryLabel, isIndustryAvailable, normalizeIndustry, type IndustrySlug,
+  NEW_COMPANY_INDUSTRY, industryLabel, isIndustryAvailable, normalizeIndustry, type IndustrySlug,
 } from '@/constants/industry';
 import { useIndustries } from '@/hooks';
 
@@ -60,7 +60,7 @@ interface FormState {
 function emptyForm(): FormState {
   // Not 'other': that is the fallback for an unclassified tenant, and it is
   // not selectable, so opening the form on it would show a disabled value.
-  return { name: '', email: '', resellerId: '', industry: AVAILABLE_INDUSTRIES[0] };
+  return { name: '', email: '', resellerId: '', industry: NEW_COMPANY_INDUSTRY };
 }
 function toFormState(c: Company): FormState {
   return {
@@ -474,8 +474,9 @@ function CompaniesPageInner({
                     </SelectContent>
                   </Select>
                   <p className="text-xs text-muted-foreground">
-                    Decides what this company&rsquo;s staff see people, visits and places called.
-                    {editing ? ' Changing it renames labels only — no records are altered.' : ''}
+                    Decides this company&rsquo;s daily workflow, its screens and what people, visits and places
+                    are called. Choose Healthcare for a hospital or clinic.
+                    {editing ? ' Changing it alters no records.' : ''}
                     {' '}Only industries with screens built for them can be chosen; the rest are
                     listed but not yet available.
                     {editing && !isIndustryAvailable(form.industry)

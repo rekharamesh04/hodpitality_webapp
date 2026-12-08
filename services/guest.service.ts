@@ -48,6 +48,8 @@ export interface CreateGuestPayload {
   address: string;
   category?: Guest['category'];
   notes?: string;
+  /** Agreed to appointment reminders by text message. */
+  smsConsent?: boolean;
   /** Rarely set directly by the Guest form (the backend defaults these) — used by the registration workflow, which seeds a guest record ahead of check-in. */
   status?: Guest['status'];
   checkedIn?: boolean;

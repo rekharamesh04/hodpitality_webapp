@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AVAILABLE_INDUSTRIES, industryPack, type IndustryModule } from './industry';
+import { AVAILABLE_INDUSTRIES, NEW_COMPANY_INDUSTRY, industryPack, type IndustryModule } from './industry';
 import { getNavSections, getVisibleNavSections } from './navigation';
 import { getWorkflow, workflowStepIndex } from './workflow';
 
@@ -19,6 +19,10 @@ describe('the workflow', () => {
       expect(hrefs[0], slug).toBe('/guests');
       expect(hrefs[hrefs.length - 1], slug).toBe('/payments');
     }
+  });
+
+  it('gives a new company the hospital workflow unless another industry is chosen', () => {
+    expect(hrefsOf(NEW_COMPANY_INDUSTRY)).toEqual(['/guests', '/opd', '/consultation', '/payments']);
   });
 
   it('ends a hospital visit at payment and checkout', () => {

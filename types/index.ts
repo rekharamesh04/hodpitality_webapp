@@ -130,6 +130,10 @@ export interface Guest {
   notes?: string;
   tags?: string[];
 
+  /** Agreed to appointment reminders by text message. The time is stamped by the server. */
+  smsConsent?: boolean;
+  smsConsentAt?: string;
+
   // ── Family and school (see constants/family.ts) ──
   /** YYYY-MM-DD. */
   dateOfBirth?: string;

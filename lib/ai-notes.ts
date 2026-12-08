@@ -4,7 +4,8 @@
  * The doctor records in the Consultation room; the audio goes straight to a private bucket through
  * a one-file link, Connect Health writes a draft note, a summary for the patient and billing codes,
  * and the doctor reviews it before anything reaches the consultation notes. Offered only where the
- * API says so (the Zocdoc Test Clinic, made-up patients) and only to doctors and administrators.
+ * API says so (test organisations, or every hospital once switched on) and only to doctors and
+ * administrators.
  * See app/ai_notes.py in the API.
  */
 
@@ -42,6 +43,10 @@ export interface AiNote {
 
 export interface AiNotesList {
   enabled: boolean;
+  /** A test organisation: made-up patients only. Missing (older API) counts as true. */
+  testOnly?: boolean;
+  /** Billing codes have their own switch. Missing (older API) counts as true. */
+  codesEnabled?: boolean;
   templates?: { value: string; label: string }[];
   maxSeconds?: number;
   data: AiNote[];

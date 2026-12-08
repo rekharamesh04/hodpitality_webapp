@@ -6,8 +6,9 @@ import { isKnownRole } from '@/constants/roles';
 const publicRoutes = ['/login', '/forgot-password', '/reset-password', '/verify-otp'];
 
 // Pages anyone may read, signed in or not: the public biometric policy that the kiosk and the
-// enrolment notice point patients to. Unlike the login pages, a signed-in user is not redirected.
-const openRoutes = ['/biometric-policy'];
+// enrolment notice point patients to, and the page a patient's reminder link opens (the link's
+// token is checked by the API). Unlike the login pages, a signed-in user is not redirected.
+const openRoutes = ['/biometric-policy', '/visit'];
 
 /**
  * Reads the Cognito ID token's payload (no signature check — the API Gateway authorizer does

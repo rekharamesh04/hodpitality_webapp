@@ -140,6 +140,7 @@ export function GuestFormDialog({
   const [consent, setConsent] = useState(false);
   const [givenBy, setGivenBy] = useState<ConsentGivenBy>('self');
   const [consentError, setConsentError] = useState<string | null>(null);
+  const [smsConsent, setSmsConsent] = useState(false);
 
   // Reset the form only when the dialog transitions to open, so a failed submit doesn't wipe what the user typed.
   useEffect(() => {
@@ -161,6 +162,7 @@ export function GuestFormDialog({
       setConsent(false);
       setGivenBy('self');
       setConsentError(null);
+      setSmsConsent(guest?.smsConsent === true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, guest?.id]);
@@ -230,6 +232,7 @@ export function GuestFormDialog({
       const next = insurancePayload(insurance);
       if (isEditing ? !sameInsurance(guest?.insurance, next) : hasInsurance(next)) payload.insurance = next;
     }
+    if (smsConsent !== (guest?.smsConsent === true)) payload.smsConsent = smsConsent;
     onSubmit(payload, isEditing ? null : photo, givenBy);
   }
 
@@ -365,6 +368,20 @@ export function GuestFormDialog({
               />
               {fieldErrors.phone && <p id="guest-phone-error" className="text-xs text-destructive">{fieldErrors.phone}</p>}
             </div>
+
+            {/* The wording carriers require before anyone is texted: what, how often, cost, and how to stop. */}
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-sm sm:col-span-2">
+              <Checkbox checked={smsConsent} onCheckedChange={(v) => setSmsConsent(v === true)} className="mt-0.5" />
+              <span>
+                <span className="font-medium">
+                  This {t.person.one.toLowerCase()} agrees to {t.visit.one.toLowerCase()} reminders by text message
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  Ask them first. Up to 2 texts per {t.visit.one.toLowerCase()}. Message and data rates may apply; reply STOP to
+                  stop. Optional: email reminders are sent either way. Texts start once a text number is approved.
+                </span>
+              </span>
+            </label>
 
             {showDateOfBirth && (
               <div className="space-y-1.5">

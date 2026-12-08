@@ -446,6 +446,12 @@ export const AVAILABLE_INDUSTRIES = [
   'pharmacy', 'wellness', 'hospitality', 'healthcare',
 ] as const satisfies readonly IndustrySlug[];
 
+/**
+ * What the new-company form starts on. It used to be the first available industry, pharmacy, so a
+ * hospital added without touching the field got a pharmacy's workflow: no OPD queue, no consultation.
+ */
+export const NEW_COMPANY_INDUSTRY: IndustrySlug = 'healthcare';
+
 /** Whether an industry can be chosen today, as opposed to merely existing. */
 export function isIndustryAvailable(value: unknown): boolean {
   return isIndustrySlug(value) && (AVAILABLE_INDUSTRIES as readonly string[]).includes(value);

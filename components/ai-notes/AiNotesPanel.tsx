@@ -19,8 +19,8 @@ import { cn } from '@/lib/utils';
 /**
  * AI notes in the Consultation room (Amazon Connect Health).
  *
- * Record the consultation → the AI writes a draft note, a summary for the patient and billing
- * codes → the doctor reads it and either puts it into the consultation notes or discards it.
+ * Record the consultation → the AI writes a draft note, a summary for the patient and (where
+ * switched on) billing codes → the doctor reads it and either puts it into the consultation notes or discards it.
  * Nothing reaches the visit record without the doctor pressing "Use this note".
  *
  * Renders nothing unless the API says this organisation has AI notes and this login may use them.
@@ -112,7 +112,9 @@ export function AiNotesPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="flex items-center gap-2 text-sm font-semibold">
           <Sparkles className="h-4 w-4 text-violet-600" aria-hidden="true" /> AI notes
-          <Badge variant="warning" className="text-[10px]">Test · made-up patients only</Badge>
+          {data.testOnly !== false && (
+            <Badge variant="warning" className="text-[10px]">Test · made-up patients only</Badge>
+          )}
         </p>
         {!recording && (
           <Select value={template} onValueChange={setTemplate} disabled={busy}>
@@ -168,7 +170,7 @@ export function AiNotesPanel({
         />
       ))}
 
-      <div className="space-y-2 border-t border-violet-200 pt-3 dark:border-violet-900">
+      {data.codesEnabled !== false && <div className="space-y-2 border-t border-violet-200 pt-3 dark:border-violet-900">
         <Button
           size="sm"
           variant="outline"
@@ -183,7 +185,7 @@ export function AiNotesPanel({
         )}
         {suggest.data?.status === 'failed' && <p className="text-xs text-destructive">{suggest.data.error}</p>}
         {suggest.data?.status === 'ready' && <CodeList codes={suggest.data.codes ?? []} />}
-      </div>
+      </div>}
     </section>
   );
 }
