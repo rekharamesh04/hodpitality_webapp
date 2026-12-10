@@ -661,6 +661,12 @@ export interface Appointment {
   visitPriority?: VisitPriority;
   /** Vitals recorded at triage, stored on the visit. */
   triage?: Triage;
+  /**
+   * The patient's check-in questionnaire for this visit, in brief — written by the backend when
+   * the questionnaire is saved, never from the frontend. The full answers are on the patient's
+   * record (GET /guests/{id}/intake).
+   */
+  intake?: VisitIntakeSummary;
   /** What the doctor wrote in the consultation: findings, diagnosis, advice. */
   consultNotes?: string;
   /** Set by the backend when the session is closed as completed or incomplete. */
@@ -669,6 +675,17 @@ export interface Appointment {
   /** Why an incomplete session ended early, or any note left when closing it. */
   sessionNote?: string;
   incompleteAt?: string;
+}
+
+/** What a visit carries of its check-in questionnaire. */
+export interface VisitIntakeSummary {
+  id: string;
+  createdAt?: string;
+  source?: 'kiosk' | 'desk';
+  /** The reason for the visit, in the patient's words. */
+  reason?: string;
+  /** Urgent symptoms the patient reported (constants/intake.ts URGENT_SYMPTOMS). */
+  urgent?: string[];
 }
 
 /** How urgently this visit must be seen, decided at triage. */

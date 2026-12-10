@@ -99,7 +99,7 @@ export const uploadService = {
    * photo never travels through API Gateway as a base64 body. This is the same two-step flow
    * the EntryFlow mobile app uses against this backend.
    */
-  async uploadImageDataUrl(dataUrl: string, namePrefix: string, purpose?: 'face_scan'): Promise<string> {
+  async uploadImageDataUrl(dataUrl: string, namePrefix: string, purpose?: 'face_scan' | 'document'): Promise<string> {
     const { blob, contentType } = dataUrlToBlob(dataUrl);
     const extension = contentType === 'image/png' ? 'png' : 'jpg';
     const fileName = `${namePrefix}_${Date.now()}.${extension}`;

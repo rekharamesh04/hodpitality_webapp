@@ -24,6 +24,7 @@ import { PatientPrescriptionsCard } from '@/components/prescriptions/PatientPres
 import { PreferredPharmacyCard } from '@/components/pharmacy/PreferredPharmacyCard';
 import { FamilyCard } from '@/components/people/FamilyCard';
 import { SchoolNotesCard } from '@/components/school-notes/SchoolNotesCard';
+import { PatientIntakeCard } from '@/components/intake/PatientIntakeCard';
 
 import {
   useGuest, useUpdateGuest, useDeleteGuest, useUnenrollFace, useRecordFaceDeclined,
@@ -255,6 +256,9 @@ export default function GuestDetailPage({ params }: { params: Promise<{ id: stri
           </aside>
 
           <div className="min-w-0 space-y-6 lg:col-span-8">
+            {/* What a hospital asks at check-in: ID, insurance and the questionnaire */}
+            {t.slug === 'healthcare' && <PatientIntakeCard entity="guest" personId={resolvedId} personName={guest.name} />}
+
             {/* Current, upcoming and past visits, payments and reports */}
             <PersonHistory entity="guest" personId={resolvedId} personName={guest.name} onBook={() => setBookOpen(true)} />
 

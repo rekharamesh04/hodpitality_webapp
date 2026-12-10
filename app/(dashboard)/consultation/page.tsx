@@ -17,6 +17,7 @@ import { PrescriptionFormDialog } from '@/components/dialogs/PrescriptionFormDia
 import { PriorityBadge } from '@/components/opd/PriorityPicker';
 import { SchoolNotesCard } from '@/components/school-notes/SchoolNotesCard';
 import { AiNotesPanel } from '@/components/ai-notes/AiNotesPanel';
+import { VisitQuestionnaire } from '@/components/intake/VisitQuestionnaire';
 import { useAppointments } from '@/hooks/useAppointments';
 import { useCallIn, useFinishConsultation, useSaveConsultNotes } from '@/hooks/useOpd';
 import { usePrescriptions } from '@/hooks/usePrescriptions';
@@ -248,6 +249,9 @@ function CurrentPatient({
             </div>
           </div>
         )}
+
+        {/* What the patient told us at check-in: reason, symptoms, conditions, medications, allergies. */}
+        {t.slug === 'healthcare' && <VisitQuestionnaire appointment={a} />}
 
         {/* What the nurse found at triage. */}
         <section className="rounded-lg border p-3">

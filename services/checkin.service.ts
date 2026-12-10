@@ -3,6 +3,7 @@ import { unwrapList, FULL_LIST_LIMIT } from '@/lib/axios';
 import { API_ENDPOINTS } from '@/constants';
 import { uploadService } from './upload.service';
 import type { CheckIn, CheckInStats, TableFilters } from '@/types';
+import type { QuestionnaireAnswers } from '@/constants/intake';
 
 export interface CheckInFilters extends TableFilters {
   /** One person's visits — their history on the profile page. */
@@ -68,9 +69,16 @@ export const checkInService = {
   /**
    * POST /check-ins. With `appointmentId` the visit is matched to that booking, which the
    * backend marks arrived and stamps with the arrival time — the OPD queue's token order.
+   *
+   * `intake` is the visit's questionnaire (a hospital's kiosk): saved with the check-in, on the
+   * visit it matches. `intakeSaved: false` in the reply means the visit was logged but the answers
+   * were not — the patient should give them to the desk.
    */
-  async checkIn(payload: { guestId?: string; method?: string; venue?: string; event?: string; appointmentId?: string }): Promise<CheckIn> {
-    const { data } = await api.post<CheckIn>(API_ENDPOINTS.CHECK_INS, {
+  async checkIn(payload: {
+    guestId?: string; method?: string; venue?: string; event?: string; appointmentId?: string;
+    intake?: QuestionnaireAnswers; intakeSource?: 'kiosk' | 'desk';
+  }): Promise<CheckIn & { intakeId?: string; intakeSaved?: boolean; intakeUrgent?: string[] }> {
+    const { data } = await api.post<CheckIn & { intakeId?: string; intakeSaved?: boolean; intakeUrgent?: string[] }>(API_ENDPOINTS.CHECK_INS, {
       ...payload,
       checkInMethod: payload.method ?? 'Manual',
     });

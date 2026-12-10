@@ -53,14 +53,16 @@ export const VISIT_PRIORITY_STYLE: Record<VisitPriority, string> = {
  *
  * Triage decides, when it has run: a nurse who assessed the patient knows more
  * than the label on their record. Until then the record speaks — a patient
- * registered as Emergency is treated as one, and anyone the industry flags as
- * priority (a "Priority" tier) as urgent.
+ * registered as Emergency is treated as one, and anyone who reported an urgent
+ * symptom at check-in (chest pain, trouble breathing…) or whom the industry flags
+ * as priority (a "Priority" tier) as urgent.
  */
 export function visitPriorityOf(
-  a: Pick<Appointment, 'visitPriority' | 'customerCategory' | 'isPriority'>,
+  a: Pick<Appointment, 'visitPriority' | 'customerCategory' | 'isPriority' | 'intake'>,
 ): VisitPriority {
   if (a.visitPriority && (VISIT_PRIORITIES as readonly string[]).includes(a.visitPriority)) return a.visitPriority;
   if ((a.customerCategory ?? '').trim().toLowerCase() === 'emergency') return 'emergency';
+  if (a.intake?.urgent?.length) return 'urgent';
   if (a.isPriority) return 'urgent';
   return 'routine';
 }

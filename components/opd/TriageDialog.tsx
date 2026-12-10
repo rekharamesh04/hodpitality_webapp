@@ -37,7 +37,8 @@ function toForm(a: Appointment): FormState {
     temperature: str(t.temperature),
     spo2: str(t.spo2),
     weight: str(t.weight),
-    complaint: t.complaint ?? '',
+    // Before the first triage, start from what the patient gave as their reason at check-in.
+    complaint: t.complaint ?? (a.triage ? '' : a.intake?.reason ?? ''),
     priority: visitPriorityOf(a),
   };
 }

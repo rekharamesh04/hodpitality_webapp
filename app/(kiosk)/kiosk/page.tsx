@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CalendarClock, CheckCircle2, Delete, KeyRound, Landmark, Loader2, Lock, LogIn, LogOut, ScanFace, ShieldCheck, ShieldOff, Smartphone, Trash2, UserX } from 'lucide-react';
+import { CalendarClock, CheckCircle2, Delete, Info, KeyRound, Landmark, Loader2, Lock, LogIn, LogOut, ScanFace, ShieldCheck, ShieldOff, Siren, Smartphone, Trash2, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/common/EmptyState';
 import { KioskCamera } from '@/components/kiosk/KioskCamera';
+import { KioskIntakeFlow, type KioskIntakeEnd } from '@/components/kiosk/KioskIntakeFlow';
 import { LogoMark } from '@/components/brand/LogoMark';
 import { useTerminology } from '@/hooks';
 import { useQueryClient } from '@tanstack/react-query';
@@ -18,11 +19,13 @@ import {
 import { useBillingSettings } from '@/hooks/usePharmacies';
 import { appointmentService } from '@/services/appointment.service';
 import { checkInService } from '@/services/checkin.service';
+import { intakeService } from '@/services/intake.service';
 import { guestService } from '@/services/guest.service';
 import { customerService } from '@/services/customer.service';
 import { BIOMETRIC_POLICY_PATH, faceNoticePoints, type FaceNoticeTopic } from '@/constants/face-notice';
 import { KIOSK_PHONE_MIN_DIGITS, kioskDecision, kioskGreetingName, kioskPhoneMatch, phoneDigits, type KioskCharge } from '@/constants/kiosk';
 import { assignTokens, opdStageOf } from '@/constants/opd';
+import { urgentLabel, type IntakeStep, type QuestionnaireAnswers } from '@/constants/intake';
 import { cn, formatCurrency, getFriendlyErrorMessage, toLocalDateInput } from '@/lib/utils';
 import type { Appointment } from '@/types';
 
@@ -55,6 +58,13 @@ import type { Appointment } from '@/types';
  *
  * A phone number is not a secret, so it checks a person in but never out: checking out shows what
  * they owe, which is not for whoever typed their number. Checking out by face, or at the desk.
+ *
+ * Intake (hospitals): before checking someone in, the kiosk asks for whatever the organisation
+ * requires and is missing — urgent symptoms first, then a government ID, the insurance card or "no
+ * insurance", and the medical questionnaire (components/kiosk/KioskIntakeFlow.tsx). It never shows
+ * what is already on file, for the same reason: a phone number is not a secret. A patient with an
+ * urgent symptom is checked in at once, flagged urgent, and sent to the desk. One without an ID is
+ * sent to the desk, which can check anyone in.
  */
 
 type Screen =
@@ -65,7 +75,10 @@ type Screen =
   | { name: 'camera' }
   | { name: 'phone'; digits: string }
   | { name: 'working'; message: string }
-  | { name: 'checked_in'; first: string; doctor?: string; token?: number; already?: boolean }
+  | { name: 'intake'; guestId: string; first: string; method: string; steps: IntakeStep[] }
+  | { name: 'checked_in'; first: string; doctor?: string; token?: number; already?: boolean; answersNotSaved?: boolean }
+  | { name: 'urgent'; first: string; symptoms: string[] }
+  | { name: 'see_desk'; first: string; detail: string }
   | { name: 'checkout'; first: string; guestId: string; charges: KioskCharge[]; total: number }
   | { name: 'done'; first: string; title: string; detail?: string }
   | { name: 'not_recognised' }
@@ -76,6 +89,8 @@ type Screen =
 const RESULT_MS = 12_000;
 /** A camera left open with nobody using it goes back to the welcome screen. */
 const CAMERA_IDLE_MS = 60_000;
+/** "Go to the desk now" stays up longer: it must be read. */
+const URGENT_MS = 30_000;
 
 const NOTICE_ICONS: Record<FaceNoticeTopic, typeof ScanFace> = {
   compare: ScanFace,
@@ -117,10 +132,11 @@ export default function KioskPage() {
   const money = (n: number) => formatCurrency(n, currency);
   const reset = useCallback(() => { busy.current = false; setScreen({ name: 'idle' }); }, []);
 
-  // Results clear themselves; an abandoned camera closes.
+  // Results clear themselves; an abandoned camera closes. Intake keeps its own clock.
   useEffect(() => {
-    const terminal = ['checked_in', 'done', 'not_recognised', 'phone_not_found', 'error'].includes(screen.name);
-    const ms = terminal ? RESULT_MS : ['consent', 'camera', 'phone', 'checkout', 'exit'].includes(screen.name) ? CAMERA_IDLE_MS : 0;
+    const terminal = ['checked_in', 'done', 'not_recognised', 'phone_not_found', 'error', 'see_desk'].includes(screen.name);
+    const ms = screen.name === 'urgent' ? URGENT_MS
+      : terminal ? RESULT_MS : ['consent', 'camera', 'phone', 'checkout', 'exit'].includes(screen.name) ? CAMERA_IDLE_MS : 0;
     if (!ms) return;
     const timer = setTimeout(reset, ms);
     return () => clearTimeout(timer);
@@ -189,12 +205,14 @@ export default function KioskPage() {
       const decision = kioskDecision({ appointments, checkIns, today, standardFee });
 
       if (decision.kind === 'check_in') {
-        setScreen({ name: 'working', message: 'Checking you in…' });
-        await checkInService.checkIn({ guestId, method, venue: 'Reception kiosk' });
-        // The check-in marks their next booking today as arrived; read it back for the token.
-        const after = await appointmentService.getAppointments({ guestId, date: today });
-        const arrived = after.find((a) => opdStageOf(a) === 'waiting');
-        setScreen({ name: 'checked_in', first, doctor: arrived?.staffName, token: await tokenFor(arrived) });
+        // What the organisation requires and this person has not given yet (hospitals only).
+        const steps = await intakeStepsFor(guestId);
+        if (steps.length) {
+          busy.current = false;
+          setScreen({ name: 'intake', guestId, first, method, steps });
+          return;
+        }
+        await completeCheckIn(guestId, first, method, null);
       } else if (decision.kind === 'waiting') {
         setScreen({
           name: 'checked_in', first, already: true,
@@ -212,6 +230,56 @@ export default function KioskPage() {
     } catch (err) {
       busy.current = false;
       setScreen({ name: 'error', message: getFriendlyErrorMessage(err, 'Something went wrong. Please see the reception desk.') });
+    }
+  }
+
+  /**
+   * The intake steps a check-in needs now. An API from before intake answers 404 for the route;
+   * then the kiosk checks people in as it always did. Any other failure is a real problem.
+   */
+  async function intakeStepsFor(guestId: string): Promise<IntakeStep[]> {
+    try {
+      return (await intakeService.getStatus('guest', guestId)).steps ?? [];
+    } catch (err: any) {
+      if (err?.response?.status === 404 && /route not found/i.test(String(err?.response?.data?.error ?? ''))) return [];
+      throw err;
+    }
+  }
+
+  /** Check in, with this visit's questionnaire when one was asked, and say where to go. */
+  async function completeCheckIn(guestId: string, first: string, method: string, answers: QuestionnaireAnswers | null) {
+    setScreen({ name: 'working', message: 'Checking you in…' });
+    const today = toLocalDateInput();
+    const visit = await checkInService.checkIn({
+      guestId, method, venue: 'Reception kiosk',
+      ...(answers ? { intake: answers, intakeSource: 'kiosk' as const } : {}),
+    });
+    if (answers?.urgent.length) {
+      setScreen({ name: 'urgent', first, symptoms: answers.urgent });
+      return;
+    }
+    // The check-in marks their next booking today as arrived; read it back for the token.
+    const after = await appointmentService.getAppointments({ guestId, date: today });
+    const arrived = after.find((a) => opdStageOf(a) === 'waiting');
+    setScreen({
+      name: 'checked_in', first, doctor: arrived?.staffName, token: await tokenFor(arrived),
+      answersNotSaved: !!answers && visit?.intakeSaved === false,
+    });
+  }
+
+  async function endIntake(s: Extract<Screen, { name: 'intake' }>, end: KioskIntakeEnd) {
+    if (busy.current) return;
+    if (end.kind === 'desk') {
+      setScreen({ name: 'see_desk', first: s.first, detail: end.detail });
+      return;
+    }
+    busy.current = true;
+    try {
+      await completeCheckIn(s.guestId, s.first, s.method, end.answers);
+    } catch (err) {
+      setScreen({ name: 'error', message: getFriendlyErrorMessage(err, 'Check-in did not finish. Please see the reception desk.') });
+    } finally {
+      busy.current = false;
     }
   }
 
@@ -447,9 +515,38 @@ export default function KioskPage() {
         </div>
       )}
 
+      {screen.name === 'intake' && (
+        <KioskIntakeFlow
+          personId={screen.guestId}
+          first={screen.first}
+          steps={screen.steps}
+          onEnd={(end) => endIntake(screen, end)}
+          onError={(message) => setScreen({ name: 'error', message })}
+        />
+      )}
+
+      {screen.name === 'urgent' && (
+        <Result icon={Siren} tone="urgent" onDone={reset} title={`Please go to the reception desk now, ${screen.first}`}>
+          <p className="text-2xl">You&rsquo;re checked in. A member of staff will see you right away.</p>
+          <p className="text-xl text-muted-foreground">Tell them about: {screen.symptoms.map(urgentLabel).join(', ').toLowerCase()}.</p>
+          <p className="text-lg font-medium text-red-700 dark:text-red-400">If it gets worse, call out to any member of staff.</p>
+        </Result>
+      )}
+
+      {screen.name === 'see_desk' && (
+        <Result icon={Info} tone="warn" onDone={reset} title={`Please see the reception desk, ${screen.first}`}>
+          <p className="text-xl text-muted-foreground">{screen.detail}</p>
+        </Result>
+      )}
+
       {screen.name === 'checked_in' && (
         <Result icon={screen.already ? LogIn : CheckCircle2} tone="success" onDone={reset}
           title={screen.already ? `You’re already checked in, ${screen.first}` : `You’re checked in, ${screen.first}`}>
+          {screen.answersNotSaved && (
+            <p className="rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3 text-lg text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              Your answers to the questions did not save. Please tell the reception desk.
+            </p>
+          )}
           {screen.token ? (
             <div className="rounded-2xl border bg-muted/40 px-10 py-6">
               <p className="text-sm uppercase tracking-widest text-muted-foreground">Your token</p>
@@ -543,14 +640,15 @@ function Result({
   icon: Icon, tone, title, children, onDone,
 }: {
   icon: typeof CheckCircle2;
-  tone: 'success' | 'warn';
+  tone: 'success' | 'warn' | 'urgent';
   title: string;
   children?: React.ReactNode;
   onDone: () => void;
 }) {
+  const color = { success: 'text-green-600', warn: 'text-amber-600', urgent: 'text-red-600' }[tone];
   return (
-    <div className="flex max-w-xl flex-col items-center gap-6">
-      <Icon className={tone === 'success' ? 'h-20 w-20 text-green-600' : 'h-20 w-20 text-amber-600'} aria-hidden="true" />
+    <div className="flex max-w-xl flex-col items-center gap-6" role={tone === 'urgent' ? 'alert' : undefined}>
+      <Icon className={cn('h-20 w-20', color)} aria-hidden="true" />
       {/* Plain text: the title carries a patient's name, which must never be parsed as markup. */}
       <h1 className="text-4xl font-bold">{title}</h1>
       {children}

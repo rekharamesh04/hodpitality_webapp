@@ -105,6 +105,8 @@ export const API_ENDPOINTS = {
     TIMEZONE: '/settings/timezone',
     /** Approved networks: desk logins only from the clinic's own internet connections. */
     NETWORK: '/settings/network',
+    /** Which of ID, insurance card and questionnaire a hospital's check-in asks for. */
+    INTAKE: '/settings/intake',
   },
   INDUSTRIES: '/industries',
   RESELLERS: '/resellers',

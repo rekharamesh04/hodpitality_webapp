@@ -40,6 +40,13 @@ describe('priority', () => {
     expect(visitPriorityOf({})).toBe('routine');
   });
 
+  it('treats an urgent symptom reported at check-in as urgent until triage decides', () => {
+    expect(visitPriorityOf({ intake: { id: 'q1', urgent: ['chest_pain'] } })).toBe('urgent');
+    expect(visitPriorityOf({ intake: { id: 'q1', urgent: [] } })).toBe('routine');
+    expect(visitPriorityOf({ intake: { id: 'q1', urgent: ['chest_pain'] }, visitPriority: 'routine' })).toBe('routine');
+    expect(visitPriorityOf({ intake: { id: 'q1', urgent: ['chest_pain'] }, customerCategory: 'Emergency' })).toBe('emergency');
+  });
+
   it('ignores a priority value it does not know', () => {
     expect(visitPriorityOf({ visitPriority: 'whenever' as never, isPriority: true })).toBe('urgent');
   });

@@ -17,10 +17,12 @@ import type { DocumentCategory, PersonDocument, PersonEntity } from '@/services/
 import { isOrgAdmin } from '@/constants/roles';
 import { useAuthStore } from '@/store';
 import { formatDate } from '@/lib/utils';
+import { INTAKE_DOCUMENT_LABELS, isIntakeDocument } from '@/constants/intake';
 
 const MAX_BYTES = 8 * 1024 * 1024;
 
 function categoryLabel(value?: string): string {
+  if (isIntakeDocument(value)) return INTAKE_DOCUMENT_LABELS[value!];
   return DOCUMENT_CATEGORIES.find((c) => c.value === value)?.label ?? 'Other';
 }
 
@@ -80,7 +82,10 @@ export function PersonDocumentsPanel({ entity, personId }: PersonDocumentsPanelP
   }
 
   // The uploader may remove their own upload; anyone else needs company admin (backend enforces).
+  // An ID or insurance card scanned at check-in is replaced or removed from the intake card instead,
+  // so its status there stays right.
   function canDelete(doc: PersonDocument): boolean {
+    if (isIntakeDocument(doc.category)) return false;
     return isOrgAdmin(user?.role) || (!!doc.uploadedById && doc.uploadedById === user?.id);
   }
 

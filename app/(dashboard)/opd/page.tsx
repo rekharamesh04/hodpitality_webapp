@@ -23,6 +23,7 @@ import { PriorityBadge } from '@/components/opd/PriorityPicker';
 import { TriageDialog } from '@/components/opd/TriageDialog';
 import { WaitingRoomDisplay } from '@/components/opd/WaitingRoomDisplay';
 import { WalkInDialog, type WalkInPatient } from '@/components/opd/WalkInDialog';
+import { VisitQuestionnaire } from '@/components/intake/VisitQuestionnaire';
 import { useAppointments } from '@/hooks/useAppointments';
 import { useCheckIns, useFacialCheckIn } from '@/hooks/useCheckins';
 import { useCallIn, useDeskCheckOut, useOpdCheckIn } from '@/hooks/useOpd';
@@ -570,6 +571,7 @@ function QueueRow({
         <p className="truncate text-xs text-muted-foreground">
           {muted ? OPD_STAGE_LABEL[stage] : a.service || a.serviceName || 'Consultation'}
           {a.triage ? ' · triaged' : ''}
+          {a.intake ? ' · questionnaire' : ''}
           {a.allergyNotes ? ' · allergy' : ''}
         </p>
       </div>
@@ -620,6 +622,7 @@ function VisitDetail({
   onOpenRecord: () => void;
   onPaymentRecords: () => void;
 }) {
+  const healthcare = useTerminology().slug === 'healthcare';
   const stage = opdStageOf(a);
   const priority = visitPriorityOf(a);
   const wait = waitingMinutes(a, now);
@@ -659,6 +662,9 @@ function VisitDetail({
             </div>
           </div>
         )}
+
+        {/* What the patient told us at check-in. */}
+        {healthcare && <VisitQuestionnaire appointment={a} />}
 
         <div className="rounded-lg border p-3">
           <p className="flex items-center gap-2 text-sm font-semibold">
