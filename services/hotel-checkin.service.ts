@@ -2,7 +2,7 @@ import api from '@/lib/axios';
 import { API_ENDPOINTS } from '@/constants';
 import { uploadService } from './upload.service';
 import type { PersonEntity } from './document.service';
-import type { IntakeFile, UploadedSide } from './intake.service';
+import type { IdBarcodeCheck, IntakeFile, UploadedSide } from './intake.service';
 import type { IdStatus, IdType, IntakeSource } from '@/constants/intake';
 import type { CardBrand, HotelStep, IncidentalsCard, Vehicle, WifiDetails } from '@/constants/hotel-checkin';
 
@@ -15,6 +15,8 @@ export interface HotelSettings {
   requireCard: boolean;
   requireVehicle: boolean;
   requireSignature: boolean;
+  /** The kiosk reads the barcode on a US licence and saves the licence from it (off unless the hotel turns it on). */
+  readIdBarcode: boolean;
   /** The hold placed on the card for incidentals; null when the hotel has not set an amount. */
   incidentalsHold: number | null;
   wifi: WifiDetails;
@@ -23,7 +25,7 @@ export interface HotelSettings {
   termsIsDefault: boolean;
 }
 
-export type HotelSettingsUpdate = Partial<Pick<HotelSettings, 'requireId' | 'requireCard' | 'requireVehicle' | 'requireSignature'>> & {
+export type HotelSettingsUpdate = Partial<Pick<HotelSettings, 'requireId' | 'requireCard' | 'requireVehicle' | 'requireSignature' | 'readIdBarcode'>> & {
   incidentalsHold?: number | null;
   wifi?: WifiDetails;
   /** Empty or null goes back to the default wording. */
@@ -72,6 +74,9 @@ export interface HotelPersonIntake extends HotelIntakeStatus {
     source?: IntakeSource;
     verifiedAt?: string;
     verifiedBy?: string;
+    verifiedFrom?: 'barcode' | 'typed';
+    /** What the kiosk read from the licence's barcode, when the hotel reads them. */
+    read?: IdBarcodeCheck;
     documents: IntakeFile[];
   };
   vehicle: (Vehicle & { updatedAt?: string; source?: IntakeSource }) | null;

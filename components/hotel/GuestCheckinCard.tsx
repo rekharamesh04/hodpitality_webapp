@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import {
-  BadgeCheck, Car, ConciergeBell, CreditCard, ExternalLink, FileText, IdCard, PenLine, Trash2, Upload,
+  BadgeCheck, Camera, Car, ConciergeBell, CreditCard, ExternalLink, FileText, IdCard, PenLine, ScanLine, Trash2,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,8 +11,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { CardScanDialog } from '@/components/intake/CardScanDialog';
 import { VerifyIdDialog } from '@/components/intake/VerifyIdDialog';
+import { IdReadSummary, readMatches } from '@/components/intake/IdBarcodeCheck';
+import { LicenceScanDialog } from '@/components/intake/LicenceScanDialog';
 import { RecordCardDialog, RegistrationDialog, VehicleDialog } from './HotelDialogs';
-import { useRemoveId, useScanId, useVerifyId } from '@/hooks/useIntake';
+import { useRemoveId, useSaveIdFromBarcode, useScanId, useVerifyId } from '@/hooks/useIntake';
 import { useCreateRegistration, useHotelPersonIntake, useUpdateRegistration } from '@/hooks/useHotelCheckin';
 import { useBillingSettings } from '@/hooks/usePharmacies';
 import { ID_STATUS_LABEL, formatPlainDate, type IdStatus } from '@/constants/intake';
@@ -49,12 +51,13 @@ export function GuestCheckinCard({ entity, personId, personName }: { entity: Per
   const currency = billing?.currency ?? 'USD';
   const money = (n: number) => formatCurrency(n, currency);
   const scanId = useScanId(entity, personId);
+  const saveIdFromBarcode = useSaveIdFromBarcode(entity, personId);
   const verifyId = useVerifyId(entity, personId);
   const removeId = useRemoveId(entity, personId);
   const createRegistration = useCreateRegistration(entity, personId);
   const updateRegistration = useUpdateRegistration(entity, personId);
 
-  const [dialog, setDialog] = useState<null | 'scanId' | 'verifyId' | 'removeId' | 'register' | 'card' | 'removeCard' | 'vehicle'>(null);
+  const [dialog, setDialog] = useState<null | 'scanId' | 'scanIdBarcode' | 'verifyId' | 'removeId' | 'register' | 'card' | 'removeCard' | 'vehicle'>(null);
   const [showHistory, setShowHistory] = useState(false);
   const close = () => setDialog(null);
 
@@ -90,6 +93,11 @@ export function GuestCheckinCard({ entity, personId, personName }: { entity: Per
   const latest = registration.latest;
   const older = registration.history.filter((r) => r.id !== latest?.id);
   const missing = missingCount(intake);
+  // This hotel reads licence barcodes (its own setting): the desk can save a licence from its barcode alone.
+  const readsBarcode = settings.readIdBarcode === true;
+  // The licence on file is what its barcode said; nobody has taken photos of it.
+  const barcodeOnly = id.status !== 'missing' && !id.documents.length && !!id.read;
+  const confirmable = id.status === 'pending' && !!id.read && readMatches(id.read);
 
   return (
     <Card>
@@ -122,22 +130,40 @@ export function GuestCheckinCard({ entity, personId, personName }: { entity: Per
           )}
           {id.status === 'pending' && (
             <p className="text-xs text-muted-foreground">
-              Scanned {id.source === 'kiosk' ? 'at the kiosk' : 'at the desk'}{id.uploadedAt ? ` on ${formatDate(id.uploadedAt)}` : ''}.
-              Compare it with the guest, then verify.
+              {barcodeOnly ? 'License barcode read' : 'Scanned'} {id.source === 'kiosk' ? 'at the kiosk' : 'at the desk'}
+              {id.uploadedAt ? ` on ${formatDate(id.uploadedAt)}` : ''}{barcodeOnly ? ' \u2014 no photos taken' : ''}.
+              {barcodeOnly ? ' Look at the license the guest is holding, then ' : ' Compare it with the guest, then '}
+              {confirmable ? 'confirm.' : 'verify.'}
             </p>
           )}
+          {id.read && id.status !== 'verified' && <IdReadSummary read={id.read} />}
           <Thumbs files={id.documents.map((d) => ({ id: d.id, url: d.url, contentType: d.contentType, label: d.side ?? 'file' }))} />
           <div className="flex flex-wrap gap-2">
-            {id.status === 'pending' && (
-              <Button size="sm" onClick={() => setDialog('verifyId')}><BadgeCheck className="mr-2 h-4 w-4" /> Verify ID</Button>
+            {confirmable && (
+              <Button size="sm" loading={verifyId.isPending} onClick={() => verifyId.mutate({ fromRead: true })}>
+                <BadgeCheck className="mr-2 h-4 w-4" /> Confirm ID
+              </Button>
             )}
-            <Button size="sm" variant={id.status === 'missing' || id.status === 'expired' ? 'default' : 'outline'} onClick={() => setDialog('scanId')}>
-              <Upload className="mr-2 h-4 w-4" /> {id.documents.length ? 'Replace ID' : 'Add ID'}
+            {id.status === 'pending' && (
+              <Button size="sm" variant={confirmable ? 'outline' : 'default'} onClick={() => setDialog('verifyId')}>
+                {confirmable ? 'Check details' : <><BadgeCheck className="mr-2 h-4 w-4" /> Verify ID</>}
+              </Button>
+            )}
+            {readsBarcode && (
+              <Button size="sm" variant={id.status === 'missing' || id.status === 'expired' ? 'default' : 'outline'}
+                onClick={() => setDialog('scanIdBarcode')}>
+                <ScanLine className="mr-2 h-4 w-4" /> {id.status === 'missing' ? 'Scan license barcode' : 'Scan a new license'}
+              </Button>
+            )}
+            <Button size="sm" variant={!readsBarcode && (id.status === 'missing' || id.status === 'expired') ? 'default' : 'outline'}
+              onClick={() => setDialog('scanId')}>
+              <Camera className="mr-2 h-4 w-4" />
+              {id.documents.length ? 'Replace ID photos' : barcodeOnly ? 'Add photos' : readsBarcode ? 'Add with photos' : 'Add ID'}
             </Button>
             {id.status === 'verified' && (
               <Button size="sm" variant="ghost" onClick={() => setDialog('verifyId')}>Edit details</Button>
             )}
-            {id.documents.length > 0 && (
+            {id.status !== 'missing' && (
               <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDialog('removeId')}>
                 <Trash2 className="mr-2 h-4 w-4" /> Remove
               </Button>
@@ -198,19 +224,31 @@ export function GuestCheckinCard({ entity, personId, personName }: { entity: Per
       <CardScanDialog
         open={dialog === 'scanId'}
         onOpenChange={(v) => !v && close()}
-        title="Add driver's license or photo ID"
-        description="A driver's license, passport or other government photo ID. Front required; add the back if it has details on it. A new ID replaces the one on file."
+        title={barcodeOnly ? 'Add license photos' : "Add driver's license or photo ID"}
+        description={barcodeOnly
+          ? 'Photos of the license whose barcode was read. What the barcode said is kept. Front required; add the back if you like.'
+          : "A driver's license, passport or other government photo ID. Front required; add the back if it has details on it. A new ID replaces the one on file."}
         submitLabel="Save ID"
         isSubmitting={scanId.isPending}
-        onSubmit={(front, back) => scanId.mutate({ front, back }, { onSuccess: close })}
+        readBarcode={readsBarcode}
+        onSubmit={(front, back, barcode) => scanId.mutate({ front, back, barcode }, { onSuccess: close })}
+      />
+      <LicenceScanDialog
+        open={dialog === 'scanIdBarcode'}
+        onOpenChange={(v) => !v && close()}
+        title="Scan license barcode"
+        description="Reads the barcode on the back of a US driver's license or state ID and saves it as the guest's license. No photos are taken; add them afterwards if you want them. A new license replaces the one on file."
+        useLabel="Save license"
+        onRead={(details) => saveIdFromBarcode.mutateAsync(details.read)}
       />
       <VerifyIdDialog
         open={dialog === 'verifyId'}
         onOpenChange={(v) => !v && close()}
         personName={personName}
         documents={id.documents}
-        initialType={id.idType}
-        initialExpiry={id.expiresOn}
+        initialType={id.idType ?? id.read?.idType}
+        initialExpiry={id.expiresOn ?? id.read?.expiresOn}
+        initialLast4={id.idLast4 ?? id.read?.idLast4}
         isSubmitting={verifyId.isPending}
         onSubmit={(input) => verifyId.mutate(input, { onSuccess: close })}
       />
@@ -218,7 +256,7 @@ export function GuestCheckinCard({ entity, personId, personName }: { entity: Per
         open={dialog === 'removeId'}
         onOpenChange={(v) => !v && close()}
         title="Remove this ID?"
-        description="The ID photos are deleted. The next check-in asks the guest to scan their license again."
+        description="The ID and any photos of it are deleted. The next check-in asks the guest to scan their license again."
         confirmLabel="Remove ID"
         confirmingLabel="Removing…"
         destructive

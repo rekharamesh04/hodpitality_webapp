@@ -71,7 +71,8 @@ const DOC_WORDS: Record<Doc, { name: string; icon: typeof IdCard }> = {
  * and take photos by hand if they want them. The kiosk shows the patient only what is on the card in
  * their hand — the first name, the state and kind of card, the month it expires — so they can tell it
  * read their card. Never the birth date, the number, the address, or whether it matched the record:
- * that is for staff. An ID without a barcode (a passport) is left for the desk. Without the setting,
+ * that is for staff. "Skip" leaves the ID to the desk: for a passport, or a patient who would rather
+ * not have their barcode read (see COMPLIANCE.md section 14). Without the setting,
  * the patient takes photos of the front and back, as before.
  */
 export function KioskIntakeFlow({
@@ -309,8 +310,9 @@ export function KioskIntakeFlow({
             foundDetail={readSummary}
             foundPauseMs={1400}
             onCapture={barcodeRead}
-            cancelLabel="My ID has no barcode"
-            // A passport or another ID: the desk checks it.
+            cancelLabel="Skip — staff will check my ID at the desk"
+            // A passport, or a patient who would rather not have the barcode read (Texas requires
+            // offering another way): the desk checks the ID by hand.
             onCancel={() => advance()}
           />
           <Button size="lg" variant="secondary" className={cn(big, 'w-full')}
