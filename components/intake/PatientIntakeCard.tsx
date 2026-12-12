@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { CardScanDialog } from './CardScanDialog';
 import { VerifyIdDialog } from './VerifyIdDialog';
+import { IdReadSummary, readMatches } from './IdBarcodeCheck';
 import { QuestionnaireDialog } from './QuestionnaireDialog';
 import { IntakeAnswers, answeredWhen } from './IntakeAnswers';
 import {
@@ -117,13 +118,21 @@ export function PatientIntakeCard({ entity, personId, personName }: { entity: Pe
           {id.status === 'pending' && (
             <p className="text-xs text-muted-foreground">
               Scanned {id.source === 'kiosk' ? 'at the kiosk' : 'at the desk'}{id.uploadedAt ? ` on ${formatDate(id.uploadedAt)}` : ''}.
-              Compare it with the person, then verify.
+              Compare it with the person, then {id.read && readMatches(id.read) ? 'confirm' : 'verify'}.
             </p>
           )}
+          {id.read && id.status !== 'verified' && <IdReadSummary read={id.read} />}
           <FileStrip files={id.documents} label="ID" />
           <div className="flex flex-wrap gap-2">
+            {id.status === 'pending' && id.read && readMatches(id.read) && (
+              <Button size="sm" loading={verifyId.isPending} onClick={() => verifyId.mutate({ fromRead: true })}>
+                <BadgeCheck className="mr-2 h-4 w-4" /> Confirm ID
+              </Button>
+            )}
             {id.status === 'pending' && (
-              <Button size="sm" onClick={() => setDialog('verifyId')}><BadgeCheck className="mr-2 h-4 w-4" /> Verify ID</Button>
+              <Button size="sm" variant={id.read && readMatches(id.read) ? 'outline' : 'default'} onClick={() => setDialog('verifyId')}>
+                {id.read && readMatches(id.read) ? 'Check details' : <><BadgeCheck className="mr-2 h-4 w-4" /> Verify ID</>}
+              </Button>
             )}
             <Button size="sm" variant={id.status === 'missing' || id.status === 'expired' ? 'default' : 'outline'} onClick={() => setDialog('scanId')}>
               <Upload className="mr-2 h-4 w-4" /> {id.documents.length ? 'Replace ID' : 'Add ID'}
@@ -226,8 +235,9 @@ export function PatientIntakeCard({ entity, personId, personName }: { entity: Pe
         onOpenChange={(v) => !v && close()}
         personName={personName}
         documents={id.documents}
-        initialType={id.idType}
-        initialExpiry={id.expiresOn}
+        initialType={id.idType ?? id.read?.idType}
+        initialExpiry={id.expiresOn ?? id.read?.expiresOn}
+        initialLast4={id.idLast4 ?? id.read?.idLast4}
         isSubmitting={verifyId.isPending}
         onSubmit={(input) => verifyId.mutate(input, { onSuccess: close })}
       />

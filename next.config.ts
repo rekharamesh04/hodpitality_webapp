@@ -15,7 +15,9 @@ function apiOrigin(): string {
  * Content-Security-Policy: where this site may load code and data from.
  *
  * - scripts: our own, plus Google's sign-in script. 'unsafe-inline' is still needed because
- *   Next.js inlines its hydration data; 'unsafe-eval' only in development.
+ *   Next.js inlines its hydration data; 'unsafe-eval' only in development. 'wasm-unsafe-eval' lets
+ *   the kiosk run the licence barcode reader (WebAssembly, served from /vendor on this site). It
+ *   allows compiling WebAssembly only, not JavaScript eval.
  * - connect: our API (us-east-2), the uploads bucket (presigned PUT/GET), and Google/Microsoft
  *   sign-in.
  * - images: our own, data:/blob: (QR codes, camera stills), and https: for signed S3 photo URLs.
@@ -25,7 +27,9 @@ function apiOrigin(): string {
 function contentSecurityPolicy(): string {
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
-    "script-src": ["'self'", "'unsafe-inline'", "https://accounts.google.com", ...(isDev ? ["'unsafe-eval'"] : [])],
+    "script-src": [
+      "'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", "https://accounts.google.com", ...(isDev ? ["'unsafe-eval'"] : []),
+    ],
     "style-src": ["'self'", "'unsafe-inline'", "https://accounts.google.com"],
     "img-src": ["'self'", "data:", "blob:", "https:"],
     "font-src": ["'self'", "data:"],

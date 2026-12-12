@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils';
 
 /** Longest edge of a card photo: enough to read small print, small enough to upload fast. */
 const MAX_EDGE = 1600;
+/** The pause between frames handed to `onFrame`: a few a second, so an iPad stays responsive. */
+const FRAME_GAP_MS = 250;
 
 /**
  * A live camera framed for a card (an ID or an insurance card), and one button.
@@ -15,12 +17,19 @@ const MAX_EDGE = 1600;
  * as people expect a camera facing them to be; the photo itself is NOT mirrored, so the card's text
  * reads the right way round. The desk's webcam works the same way. Calls `onCapture` with a JPEG
  * data URL.
+ *
+ * `onFrame`, when given, is shown each frame at the camera's full resolution, one at a time, while the
+ * camera runs (the kiosk looks for a licence's barcode in them). When it answers true, that very frame
+ * becomes the photo, as if the button had been pressed.
  */
 export function CardCamera({
-  onCapture, onCancel, facing = 'user', large = false, captureLabel = 'Take photo', cancelLabel = 'Cancel',
+  onCapture, onCancel, onFrame, hint, facing = 'user', large = false, captureLabel = 'Take photo', cancelLabel = 'Cancel',
 }: {
   onCapture: (dataUrl: string) => void;
   onCancel: () => void;
+  onFrame?: (frame: ImageData) => Promise<boolean>;
+  /** A line under the picture, such as "Looking for the barcode…". */
+  hint?: string;
   facing?: 'user' | 'environment';
   /** The kiosk's big touch targets. */
   large?: boolean;
@@ -32,6 +41,12 @@ export function CardCamera({
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const mirrored = facing === 'user';
+  const onFrameRef = useRef(onFrame);
+  const onCaptureRef = useRef(onCapture);
+  useEffect(() => { onFrameRef.current = onFrame; onCaptureRef.current = onCapture; });
+  const scanning = !!onFrame;
+  // Set once a photo is taken, so a frame still being looked at cannot take a second one.
+  const taken = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -54,18 +69,61 @@ export function CardCamera({
     };
   }, [facing]);
 
+  /** The photo of `source` (the live video, or a frame already drawn), no larger than MAX_EDGE. */
+  function photoOf(source: CanvasImageSource, width: number, height: number): string | null {
+    const scale = Math.min(1, MAX_EDGE / Math.max(width, height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.92);
+  }
+
   function capture() {
     const video = videoRef.current;
-    if (!video || !video.videoWidth) return;
-    const scale = Math.min(1, MAX_EDGE / Math.max(video.videoWidth, video.videoHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    onCapture(canvas.toDataURL('image/jpeg', 0.92));
+    if (!video || !video.videoWidth || taken.current) return;
+    const photo = photoOf(video, video.videoWidth, video.videoHeight);
+    if (!photo) return;
+    taken.current = true;
+    onCaptureRef.current(photo);
   }
+
+  // Frames for `onFrame`, one at a time: the next is drawn only once the last has been answered.
+  useEffect(() => {
+    if (!scanning || !ready) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const canvas = document.createElement('canvas');
+    async function look() {
+      const video = videoRef.current;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!stopped && !taken.current && video && video.videoWidth && ctx && onFrameRef.current) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0);
+        let take = false;
+        try {
+          take = await onFrameRef.current(ctx.getImageData(0, 0, canvas.width, canvas.height));
+        } catch {
+          take = false;
+        }
+        if (stopped || taken.current) return;
+        if (take) {
+          const photo = photoOf(canvas, canvas.width, canvas.height);
+          if (photo) {
+            taken.current = true;
+            onCaptureRef.current(photo);
+            return;
+          }
+        }
+      }
+      if (!stopped) timer = setTimeout(look, FRAME_GAP_MS);
+    }
+    timer = setTimeout(look, FRAME_GAP_MS);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [scanning, ready]);
 
   return (
     <div className="flex w-full flex-col items-center gap-4">
@@ -89,6 +147,9 @@ export function CardCamera({
           </>
         )}
       </div>
+      {hint && !error && (
+        <p className={cn('text-center text-muted-foreground', large ? 'text-lg' : 'text-sm')} role="status" aria-live="polite">{hint}</p>
+      )}
       <div className={cn('flex w-full flex-col gap-3 sm:flex-row sm:justify-center', !large && 'sm:justify-end')}>
         <Button
           type="button"

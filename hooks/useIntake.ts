@@ -2,9 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { popup } from '@/lib/popup';
 import { getFriendlyErrorMessage } from '@/lib/utils';
 import { QUERY_KEYS } from '@/constants';
-import { intakeService, type CardImage, type IntakeSettings } from '@/services/intake.service';
+import { intakeService, type CardImage, type IntakeSettings, type IntakeSettingsKey, type VerifyIdInput } from '@/services/intake.service';
 import type { PersonEntity } from '@/services/document.service';
-import type { IdType, QuestionnaireAnswers } from '@/constants/intake';
+import type { QuestionnaireAnswers } from '@/constants/intake';
 import { documentKeys } from './usePersonDocuments';
 
 export const intakeKeys = {
@@ -24,7 +24,7 @@ export function useIntakeSettings(options: { enabled?: boolean } = {}) {
 export function useUpdateIntakeSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: Partial<Pick<IntakeSettings, 'requireId' | 'requireInsurance' | 'requireQuestionnaire'>>) =>
+    mutationFn: (input: Partial<Pick<IntakeSettings, IntakeSettingsKey>>) =>
       intakeService.updateSettings(input),
     onSuccess: (data) => {
       qc.setQueryData(intakeKeys.settings, data);
@@ -75,8 +75,8 @@ export function useScanId(entity: PersonEntity, personId: string) {
 export function useVerifyId(entity: PersonEntity, personId: string) {
   const refresh = useRefreshIntake(entity, personId);
   return useMutation({
-    mutationFn: (input: { idType: IdType; expiresOn: string; idLast4?: string }) => intakeService.verifyId(entity, personId, input),
-    onSuccess: () => { refresh(); popup.success('ID verified'); },
+    mutationFn: (input: VerifyIdInput) => intakeService.verifyId(entity, personId, input),
+    onSuccess: (_, input) => { refresh(); popup.success('fromRead' in input ? 'ID confirmed' : 'ID verified'); },
     onError: onFail('Could not verify the ID'),
   });
 }

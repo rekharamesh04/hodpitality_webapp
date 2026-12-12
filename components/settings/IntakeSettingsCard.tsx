@@ -5,15 +5,20 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Switch } from '@/components/ui/switch';
 import { useIntakeSettings, useUpdateIntakeSettings } from '@/hooks/useIntake';
-import type { IntakeSettings } from '@/services/intake.service';
+import type { IntakeSettings, IntakeSettingsKey } from '@/services/intake.service';
 
-type Key = 'requireId' | 'requireInsurance' | 'requireQuestionnaire';
+type Key = IntakeSettingsKey;
 
 const ROWS: { key: Key; label: string; detail: string }[] = [
   {
     key: 'requireId',
     label: 'Government ID',
     detail: "Scan a driver's license, state ID or passport when none is on file or it has expired. Staff then verify it on the patient's record.",
+  },
+  {
+    key: 'readIdBarcode',
+    label: "Read the barcode on driver's licenses",
+    detail: "The kiosk reads the barcode on the back of a US driver's license or state ID and checks the name and birth date against the record, so staff confirm with one click instead of typing. Only the ID type, expiry, last 4 and state are kept. Patients can ask for a check by hand instead. Some states limit barcode reading: check yours.",
   },
   {
     key: 'requireInsurance',

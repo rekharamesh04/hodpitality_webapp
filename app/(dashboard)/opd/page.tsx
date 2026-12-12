@@ -24,6 +24,7 @@ import { TriageDialog } from '@/components/opd/TriageDialog';
 import { WaitingRoomDisplay } from '@/components/opd/WaitingRoomDisplay';
 import { WalkInDialog, type WalkInPatient } from '@/components/opd/WalkInDialog';
 import { VisitQuestionnaire } from '@/components/intake/VisitQuestionnaire';
+import { IdCheckPanel } from '@/components/intake/IdBarcodeCheck';
 import { useAppointments } from '@/hooks/useAppointments';
 import { useCheckIns, useFacialCheckIn } from '@/hooks/useCheckins';
 import { useCallIn, useDeskCheckOut, useOpdCheckIn } from '@/hooks/useOpd';
@@ -573,6 +574,7 @@ function QueueRow({
           {a.triage ? ' · triaged' : ''}
           {a.intake ? ' · questionnaire' : ''}
           {a.allergyNotes ? ' · allergy' : ''}
+          {idCheckTag(a)}
         </p>
       </div>
       {wait !== null && (
@@ -587,6 +589,16 @@ function QueueRow({
       )}
     </button>
   );
+}
+
+/** The ID's state in a few words for the queue, when staff have something to do about it. */
+function idCheckTag(a: Appointment): string {
+  const check = a.idCheck;
+  if (!check) return '';
+  if (check.status === 'expired') return ' · ID expired';
+  if (check.status !== 'pending') return '';
+  if (!check.read) return ' · ID to verify';
+  return check.read.nameMatches && check.read.birthDateMatches !== false ? ' · ID to confirm' : ' · ID doesn’t match';
 }
 
 // ── The selected visit ───────────────────────────────────────────────────────
@@ -661,6 +673,11 @@ function VisitDetail({
               <p className="text-xs text-amber-900/80 dark:text-amber-400/80">{a.allergyNotes}</p>
             </div>
           </div>
+        )}
+
+        {/* The ID to look at and confirm, without opening the record. */}
+        {healthcare && (a.customerId || a.guestId) && (
+          <IdCheckPanel personId={a.customerId || a.guestId || ''} personName={a.customerName || a.guestName || ''} onOpenRecord={onOpenRecord} />
         )}
 
         {/* What the patient told us at check-in. */}

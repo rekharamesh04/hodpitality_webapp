@@ -673,6 +673,12 @@ export interface Appointment {
    * (GET /guests/{id}/intake).
    */
   registration?: StayRegistrationSummary;
+  /**
+   * The patient's ID, from their record as the visit list is read (never stored on the visit): its
+   * status, and while it waits for staff, whether the barcode the kiosk read matched the record.
+   * Absent when no ID is on file.
+   */
+  idCheck?: VisitIdCheck;
   /** What the doctor wrote in the consultation: findings, diagnosis, advice. */
   consultNotes?: string;
   /** Set by the backend when the session is closed as completed or incomplete. */
@@ -693,6 +699,12 @@ export interface StayRegistrationSummary {
   vehicle?: { hasVehicle: boolean; make?: string; model?: string; plate?: string } | null;
   /** Brand and last 4 digits only, once the desk has taken the card on its terminal. */
   card?: { brand: string; last4: string } | null;
+}
+
+/** What a visit list shows of the patient's ID. */
+export interface VisitIdCheck {
+  status: 'missing' | 'expired' | 'pending' | 'verified';
+  read?: { nameMatches: boolean; birthDateMatches: boolean | null };
 }
 
 /** What a visit carries of its check-in questionnaire. */

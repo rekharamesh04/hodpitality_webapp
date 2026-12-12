@@ -6,6 +6,7 @@ import type {
   CardSide, IdStatus, IdType, InsuranceStatus, IntakeSource, IntakeStep, QuestionnaireAnswers, UrgentSymptom,
 } from '@/constants/intake';
 import type { PatientInsurance } from '@/types';
+import type { LicenceIdType, LicenceRead } from '@/lib/licence-barcode';
 
 /** What a hospital's check-in asks for. `available` is false for every other industry. */
 export interface IntakeSettings {
@@ -14,6 +15,27 @@ export interface IntakeSettings {
   requireId: boolean;
   requireInsurance: boolean;
   requireQuestionnaire: boolean;
+  /** Read the barcode on the back of a US driver's license or state ID at the kiosk. */
+  readIdBarcode: boolean;
+}
+
+export type IntakeSettingsKey = 'requireId' | 'requireInsurance' | 'requireQuestionnaire' | 'readIdBarcode';
+
+/**
+ * What the kiosk read from the ID's barcode, as staff see it: the ID's details, and whether the name and
+ * birth date on the card match the record. The card's name and birth date themselves are never kept.
+ */
+export interface IdBarcodeCheck {
+  method: 'barcode';
+  idType: LicenceIdType;
+  idTypeLabel?: string;
+  expiresOn: string;
+  idLast4?: string;
+  issuer?: string;
+  nameMatches: boolean;
+  /** null: the record or the card has no birth date to compare. */
+  birthDateMatches: boolean | null;
+  readAt?: string;
 }
 
 export interface IntakeFile {
@@ -70,6 +92,9 @@ export interface PersonIntake extends IntakeStatus {
     source?: IntakeSource;
     verifiedAt?: string;
     verifiedBy?: string;
+    /** How staff verified it: by confirming the barcode's details, or by typing them. */
+    verifiedFrom?: 'barcode' | 'typed';
+    read?: IdBarcodeCheck;
     documents: IntakeFile[];
   };
   insurance: {
@@ -85,6 +110,8 @@ export interface PersonIntake extends IntakeStatus {
     history: QuestionnaireRecord[];
   };
 }
+
+export type VerifyIdInput = { idType: IdType; expiresOn: string; idLast4?: string } | { fromRead: true };
 
 /** One side of a card, uploaded and ready to file. */
 export interface UploadedSide {
@@ -126,7 +153,7 @@ export const intakeService = {
     return data;
   },
 
-  async updateSettings(input: Partial<Pick<IntakeSettings, 'requireId' | 'requireInsurance' | 'requireQuestionnaire'>>): Promise<IntakeSettings> {
+  async updateSettings(input: Partial<Pick<IntakeSettings, IntakeSettingsKey>>): Promise<IntakeSettings> {
     const { data } = await api.put<IntakeSettings>(API_ENDPOINTS.SETTINGS.INTAKE, input);
     return data;
   },
@@ -142,14 +169,21 @@ export const intakeService = {
     return data;
   },
 
-  /** Uploads the photos, then files them as this person's ID. A new ID replaces the old one. */
-  async scanId(entity: PersonEntity, personId: string, front: CardImage, back: CardImage | null, source: IntakeSource): Promise<PersonIntake> {
+  /**
+   * Uploads the photos, then files them as this person's ID. A new ID replaces the old one. `barcode`:
+   * what the kiosk read from a US licence's barcode, for the API to check against the record.
+   */
+  async scanId(
+    entity: PersonEntity, personId: string, front: CardImage, back: CardImage | null, source: IntakeSource,
+    barcode: LicenceRead | null = null,
+  ): Promise<PersonIntake> {
     const sides = await uploadSides(front, back, 'id');
-    const { data } = await api.put<PersonIntake>(`${base(entity, personId)}/id`, { ...sides, source });
+    const { data } = await api.put<PersonIntake>(`${base(entity, personId)}/id`, { ...sides, source, ...(barcode ? { barcode } : {}) });
     return data;
   },
 
-  async verifyId(entity: PersonEntity, personId: string, input: { idType: IdType; expiresOn: string; idLast4?: string }): Promise<PersonIntake> {
+  /** Staff verified the ID: with the details they typed, or `{ fromRead: true }` — the barcode's, after looking. */
+  async verifyId(entity: PersonEntity, personId: string, input: VerifyIdInput): Promise<PersonIntake> {
     const { data } = await api.post<PersonIntake>(`${base(entity, personId)}/id/verify`, input);
     return data;
   },

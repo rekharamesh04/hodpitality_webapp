@@ -17,10 +17,11 @@ import type { IntakeFile } from '@/services/intake.service';
  * Staff verify an ID by looking at it, and at the person in front of them: the photo matches, the
  * name and date of birth match the record, and it has not expired. They record the ID type and the
  * expiry date (so check-in asks again once it expires) and, if they like, the last four characters
- * of the number — never the whole number.
+ * of the number — never the whole number. When the kiosk read the ID's barcode, its details come
+ * filled in, for staff to check against the card.
  */
 export function VerifyIdDialog({
-  open, onOpenChange, personName, documents, initialType, initialExpiry, isSubmitting, onSubmit,
+  open, onOpenChange, personName, documents, initialType, initialExpiry, initialLast4, isSubmitting, onSubmit,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -28,6 +29,7 @@ export function VerifyIdDialog({
   documents: IntakeFile[];
   initialType?: IdType;
   initialExpiry?: string;
+  initialLast4?: string;
   isSubmitting?: boolean;
   onSubmit: (input: { idType: IdType; expiresOn: string; idLast4?: string }) => void;
 }) {
@@ -41,9 +43,9 @@ export function VerifyIdDialog({
     if (!open) return;
     setIdType(initialType ?? '');
     setExpiresOn(initialExpiry && initialExpiry >= today ? initialExpiry : '');
-    setLast4('');
+    setLast4(initialLast4 ?? '');
     setError(null);
-  }, [open, initialType, initialExpiry, today]);
+  }, [open, initialType, initialExpiry, initialLast4, today]);
 
   function submit() {
     if (!idType) { setError('Choose the type of ID.'); return; }
