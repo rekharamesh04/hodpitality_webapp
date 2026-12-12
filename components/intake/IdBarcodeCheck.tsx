@@ -93,7 +93,9 @@ export function IdCheckPanel({ personId, personName, onOpenRecord }: {
           )}
           <div className="min-w-0 flex-1 space-y-2">
             <p className="text-sm text-muted-foreground">
-              Compare the photo with {personName || 'the patient'}{read ? '.' : ', then check the details.'}
+              {front
+                ? <>Compare the photo with {personName || 'the patient'}{read ? '.' : ', then check the details.'}</>
+                : <>Read from the ID&rsquo;s barcode, no photo taken. Look at the card {personName || 'the patient'} is holding.</>}
             </p>
             {read && <IdReadSummary read={read} />}
             <div className="flex flex-wrap gap-2">

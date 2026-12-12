@@ -68,6 +68,11 @@ export function VerifyIdDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {!documents.length && (
+          <p className="rounded-md border border-dashed bg-muted/40 p-3 text-sm text-muted-foreground">
+            No photos on file: the details below came from the ID&rsquo;s barcode. Look at the card the person is holding.
+          </p>
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           {documents.map((doc) => (
             <a

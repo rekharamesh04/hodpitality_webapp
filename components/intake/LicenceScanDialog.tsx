@@ -34,10 +34,17 @@ const PHOTO_TYPES = 'image/jpeg,image/png,image/webp';
  */
 export function LicenceScanDialog({
   open, onOpenChange, onRead,
+  title = 'Scan driver\u2019s license',
+  description = 'Reads the barcode on the back of a US driver\u2019s license or state ID and fills in the name, date of birth and address. Check them before saving.',
+  useLabel = 'Use these details',
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onRead: (details: LicenceDetails) => void;
+  /** What was read, once staff press `useLabel`. A promise keeps the dialog open until it settles; it closes if it succeeds. */
+  onRead: (details: LicenceDetails) => void | Promise<unknown>;
+  title?: string;
+  description?: string;
+  useLabel?: string;
 }) {
   const [mode, setMode] = useState<Mode>('scanner');
   const [photoState, setPhotoState] = useState<{ busy: boolean; problem: string | null }>({ busy: false, problem: null });
@@ -68,9 +75,13 @@ export function LicenceScanDialog({
     setAttempt((n) => n + 1);
   }
 
+  const [using, setUsing] = useState(false);
   function use(details: LicenceDetails) {
-    onRead(details);
-    onOpenChange(false);
+    const done = onRead(details);
+    if (!(done instanceof Promise)) { onOpenChange(false); return; }
+    setUsing(true);
+    // A failure is shown by the caller; the dialog stays, so staff can try again.
+    done.then(() => onOpenChange(false), () => undefined).finally(() => setUsing(false));
   }
 
   async function readPhoto(file: File | undefined) {
@@ -91,11 +102,8 @@ export function LicenceScanDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-[560px]">
         <DialogHeader>
-          <DialogTitle>Scan driver&rsquo;s license</DialogTitle>
-          <DialogDescription>
-            Reads the barcode on the back of a US driver&rsquo;s license or state ID and fills in the name, date of birth
-            and address. Check them before saving.
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
         {preview ? <ReadPreview details={preview} /> : (
@@ -161,8 +169,8 @@ export function LicenceScanDialog({
               <Button type="button" variant="outline" onClick={scanAgain}>
                 <RotateCcw className="mr-2 h-4 w-4" /> Scan again
               </Button>
-              <Button type="button" onClick={() => use(preview)}>
-                <Check className="mr-2 h-4 w-4" /> Use these details
+              <Button type="button" loading={using} onClick={() => use(preview)}>
+                <Check className="mr-2 h-4 w-4" /> {useLabel}
               </Button>
             </>
           )}

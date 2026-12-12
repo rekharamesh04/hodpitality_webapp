@@ -73,6 +73,16 @@ export function useScanId(entity: PersonEntity, personId: string) {
   });
 }
 
+/** The desk saves the ID from its barcode alone: no photos. */
+export function useSaveIdFromBarcode(entity: PersonEntity, personId: string) {
+  const refresh = useRefreshIntake(entity, personId);
+  return useMutation({
+    mutationFn: (barcode: LicenceRead) => intakeService.saveIdFromBarcode(entity, personId, barcode, 'desk'),
+    onSuccess: () => { refresh(); popup.success('ID saved from its barcode — check it against the person'); },
+    onError: onFail('Could not save the ID'),
+  });
+}
+
 export function useVerifyId(entity: PersonEntity, personId: string) {
   const refresh = useRefreshIntake(entity, personId);
   return useMutation({

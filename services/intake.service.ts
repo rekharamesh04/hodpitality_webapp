@@ -184,6 +184,15 @@ export const intakeService = {
     return data;
   },
 
+  /**
+   * The ID as its barcode read it, with no photos (a hospital that reads barcodes). Staff can add
+   * photos later with scanId; photos added without a barcode of their own keep this read.
+   */
+  async saveIdFromBarcode(entity: PersonEntity, personId: string, barcode: LicenceRead, source: IntakeSource): Promise<PersonIntake> {
+    const { data } = await api.put<PersonIntake>(`${base(entity, personId)}/id`, { barcode, source });
+    return data;
+  },
+
   /** Staff verified the ID: with the details they typed, or `{ fromRead: true }` — the barcode's, after looking. */
   async verifyId(entity: PersonEntity, personId: string, input: VerifyIdInput): Promise<PersonIntake> {
     const { data } = await api.post<PersonIntake>(`${base(entity, personId)}/id/verify`, input);

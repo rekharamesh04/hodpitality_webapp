@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import {
-  BadgeCheck, ClipboardList, CreditCard, ExternalLink, FileText, IdCard, Trash2, Upload,
+  BadgeCheck, Camera, ClipboardList, CreditCard, ExternalLink, FileText, IdCard, ScanLine, Trash2, Upload,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,12 +10,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { CardScanDialog } from './CardScanDialog';
+import { LicenceScanDialog } from './LicenceScanDialog';
 import { VerifyIdDialog } from './VerifyIdDialog';
 import { IdReadSummary, readMatches } from './IdBarcodeCheck';
 import { QuestionnaireDialog } from './QuestionnaireDialog';
 import { IntakeAnswers, answeredWhen } from './IntakeAnswers';
 import {
-  usePersonIntake, useRemoveId, useScanId, useScanInsuranceCard, useSetInsurance, useSubmitQuestionnaire, useVerifyId,
+  usePersonIntake, useRemoveId, useSaveIdFromBarcode, useScanId, useScanInsuranceCard, useSetInsurance,
+  useSubmitQuestionnaire, useVerifyId,
 } from '@/hooks/useIntake';
 import { ID_STATUS_LABEL, INSURANCE_STATUS_LABEL, formatPlainDate, type IdStatus, type InsuranceStatus } from '@/constants/intake';
 import { insuranceSummary } from '@/lib/clinical';
@@ -48,13 +50,14 @@ function missingCount(intake: PersonIntake): number {
 export function PatientIntakeCard({ entity, personId, personName }: { entity: PersonEntity; personId: string; personName: string }) {
   const { data: intake, isLoading, isError, refetch } = usePersonIntake(entity, personId);
   const scanId = useScanId(entity, personId);
+  const saveIdFromBarcode = useSaveIdFromBarcode(entity, personId);
   const verifyId = useVerifyId(entity, personId);
   const removeId = useRemoveId(entity, personId);
   const scanCard = useScanInsuranceCard(entity, personId);
   const setInsurance = useSetInsurance(entity, personId);
   const submitQuestionnaire = useSubmitQuestionnaire(entity, personId);
 
-  const [dialog, setDialog] = useState<null | 'scanId' | 'verifyId' | 'removeId' | 'scanCard' | 'noInsurance' | 'questionnaire'>(null);
+  const [dialog, setDialog] = useState<null | 'scanId' | 'scanIdBarcode' | 'verifyId' | 'removeId' | 'scanCard' | 'noInsurance' | 'questionnaire'>(null);
   const [showHistory, setShowHistory] = useState(false);
   const close = () => setDialog(null);
 
@@ -81,6 +84,10 @@ export function PatientIntakeCard({ entity, personId, personName }: { entity: Pe
 
   const missing = missingCount(intake);
   const { id, insurance, questionnaire } = intake;
+  // This hospital reads licence barcodes: staff can save an ID from its barcode alone.
+  const readsBarcode = intake.settings?.readIdBarcode === true;
+  // The ID on file is what its barcode said; nobody has taken photos of it.
+  const barcodeOnly = id.status !== 'missing' && !id.documents.length && !!id.read;
   const latest = questionnaire.latest;
   const older = questionnaire.history.filter((r) => r.id !== latest?.id);
 
@@ -117,7 +124,8 @@ export function PatientIntakeCard({ entity, personId, personName }: { entity: Pe
           )}
           {id.status === 'pending' && (
             <p className="text-xs text-muted-foreground">
-              Scanned {id.source === 'kiosk' ? 'at the kiosk' : 'at the desk'}{id.uploadedAt ? ` on ${formatDate(id.uploadedAt)}` : ''}.
+              {barcodeOnly ? 'Barcode read' : 'Scanned'} {id.source === 'kiosk' ? 'at the kiosk' : 'at the desk'}
+              {id.uploadedAt ? ` on ${formatDate(id.uploadedAt)}` : ''}{barcodeOnly ? ' \u2014 no photos taken' : ''}.
               Compare it with the person, then {id.read && readMatches(id.read) ? 'confirm' : 'verify'}.
             </p>
           )}
@@ -134,13 +142,21 @@ export function PatientIntakeCard({ entity, personId, personName }: { entity: Pe
                 {id.read && readMatches(id.read) ? 'Check details' : <><BadgeCheck className="mr-2 h-4 w-4" /> Verify ID</>}
               </Button>
             )}
-            <Button size="sm" variant={id.status === 'missing' || id.status === 'expired' ? 'default' : 'outline'} onClick={() => setDialog('scanId')}>
-              <Upload className="mr-2 h-4 w-4" /> {id.documents.length ? 'Replace ID' : 'Add ID'}
+            {readsBarcode && (
+              <Button size="sm" variant={id.status === 'missing' || id.status === 'expired' ? 'default' : 'outline'}
+                onClick={() => setDialog('scanIdBarcode')}>
+                <ScanLine className="mr-2 h-4 w-4" /> {id.status === 'missing' ? 'Scan ID barcode' : 'Scan a new ID'}
+              </Button>
+            )}
+            <Button size="sm" variant={!readsBarcode && (id.status === 'missing' || id.status === 'expired') ? 'default' : 'outline'}
+              onClick={() => setDialog('scanId')}>
+              <Camera className="mr-2 h-4 w-4" />
+              {id.documents.length ? 'Replace ID photos' : barcodeOnly ? 'Add photos' : readsBarcode ? 'Add with photos' : 'Add ID'}
             </Button>
             {id.status === 'verified' && (
               <Button size="sm" variant="ghost" onClick={() => setDialog('verifyId')}>Edit details</Button>
             )}
-            {id.documents.length > 0 && (
+            {id.status !== 'missing' && (
               <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDialog('removeId')}>
                 <Trash2 className="mr-2 h-4 w-4" /> Remove
               </Button>
@@ -224,12 +240,22 @@ export function PatientIntakeCard({ entity, personId, personName }: { entity: Pe
       <CardScanDialog
         open={dialog === 'scanId'}
         onOpenChange={(v) => !v && close()}
-        title="Add government ID"
-        description="A driver's license, state ID card, passport or military ID. Front required; add the back if it has details on it. A new ID replaces the one on file."
+        title={barcodeOnly ? 'Add ID photos' : 'Add government ID'}
+        description={barcodeOnly
+          ? 'Photos of the ID whose barcode was read. What the barcode said is kept. Front required; add the back if you like.'
+          : "A driver's license, state ID card, passport or military ID. Front required; add the back if it has details on it. A new ID replaces the one on file."}
         submitLabel="Save ID"
         isSubmitting={scanId.isPending}
         readBarcode={intake?.settings?.readIdBarcode === true}
         onSubmit={(front, back, barcode) => scanId.mutate({ front, back, barcode }, { onSuccess: close })}
+      />
+      <LicenceScanDialog
+        open={dialog === 'scanIdBarcode'}
+        onOpenChange={(v) => !v && close()}
+        title="Scan ID barcode"
+        description="Reads the barcode on the back of a US driver's license or state ID and saves it as the patient's ID. No photos are taken; add them afterwards if you want them. A new ID replaces the one on file."
+        useLabel="Save ID"
+        onRead={(details) => saveIdFromBarcode.mutateAsync(details.read)}
       />
       <VerifyIdDialog
         open={dialog === 'verifyId'}
@@ -246,7 +272,7 @@ export function PatientIntakeCard({ entity, personId, personName }: { entity: Pe
         open={dialog === 'removeId'}
         onOpenChange={(v) => !v && close()}
         title="Remove this ID?"
-        description="The ID photos are deleted. The next check-in asks the patient to scan a government ID again."
+        description="The ID and any photos of it are deleted. The next check-in asks the patient to scan a government ID again."
         confirmLabel="Remove ID"
         confirmingLabel="Removing…"
         destructive
