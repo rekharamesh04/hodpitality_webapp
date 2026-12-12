@@ -13,11 +13,15 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import Link from 'next/link';
-import { AlertCircle, Users } from 'lucide-react';
+import { AlertCircle, IdCard, Users } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { FacePhotoField } from '@/components/faces/FacePhotoField';
 import type { ConsentGivenBy } from '@/components/faces/FaceConsentNotice';
 import { FamilySection } from '@/components/people/FamilySection';
+import { LicenceScanDialog } from '@/components/intake/LicenceScanDialog';
+import { useIntakeSettings } from '@/hooks/useIntake';
+import { formatPlainDate } from '@/constants/intake';
+import { licenceDescription, licenceExpired, type LicenceDetails } from '@/lib/licence-barcode';
 import { isValidEmail, isValidPhone, toLocalDateInput } from '@/lib/utils';
 import { guestCategoryOptions } from '@/constants';
 import {
@@ -141,6 +145,13 @@ export function GuestFormDialog({
   const [givenBy, setGivenBy] = useState<ConsentGivenBy>('self');
   const [consentError, setConsentError] = useState<string | null>(null);
   const [smsConsent, setSmsConsent] = useState(false);
+  // "Scan driver's license": a hospital that allows it (Settings → Check-in intake) fills the name,
+  // birth date and address from the licence's barcode, read in the browser. Staff check and save.
+  const intakeSettings = useIntakeSettings({ enabled: open && showDateOfBirth });
+  const canScanLicence = showDateOfBirth && intakeSettings.data?.available === true
+    && intakeSettings.data?.fillFromIdBarcode === true;
+  const [scanOpen, setScanOpen] = useState(false);
+  const [filledFrom, setFilledFrom] = useState<LicenceDetails | null>(null);
 
   // Reset the form only when the dialog transitions to open, so a failed submit doesn't wipe what the user typed.
   useEffect(() => {
@@ -163,6 +174,8 @@ export function GuestFormDialog({
       setGivenBy('self');
       setConsentError(null);
       setSmsConsent(guest?.smsConsent === true);
+      setFilledFrom(null);
+      setScanOpen(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, guest?.id]);
@@ -187,6 +200,14 @@ export function GuestFormDialog({
     if (g?.address && !form.address.trim()) update('address', g.address);
     // Email and phone may now be optional, so their "required" errors no longer apply.
     if (g) setFieldErrors((e) => ({ ...e, email: undefined, phone: undefined }));
+  }
+
+  /** The licence's details into the form, replacing what was there: staff scanned it to use it. */
+  function fillFromLicence(details: LicenceDetails) {
+    update('name', details.fullName);
+    if (details.read.birthDate) updateFamily('dateOfBirth', details.read.birthDate);
+    if (details.address) update('address', details.address);
+    setFilledFrom(details);
   }
 
   function handleSubmit(e: React.FormEvent) {
@@ -272,6 +293,29 @@ export function GuestFormDialog({
                   error={consentError ?? (photo ? photoError : null)}
                   disabled={isSubmitting}
                 />
+              </div>
+            )}
+
+            {canScanLicence && (
+              <div className="space-y-2 rounded-md border bg-muted/30 p-3 sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm text-muted-foreground">Fill in the name, date of birth and address from a driver&rsquo;s license.</p>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setScanOpen(true)} disabled={isSubmitting}>
+                    <IdCard className="mr-2 h-4 w-4" /> Scan driver&rsquo;s license
+                  </Button>
+                </div>
+                {filledFrom && (
+                  <p className="text-xs text-green-700 dark:text-green-400" role="status">
+                    Filled in from a {licenceDescription(filledFrom.read)}. Check the details before saving.
+                    {!filledFrom.address && ' The license gave no address: type it in.'}
+                    {!filledFrom.read.birthDate && ' The license gave no date of birth.'}
+                  </p>
+                )}
+                {filledFrom && licenceExpired(filledFrom.read, toLocalDateInput()) && (
+                  <p className="text-xs text-amber-700 dark:text-amber-400">
+                    This license expired on {formatPlainDate(filledFrom.read.expiresOn)}. The details may be out of date: ask the {t.person.one.toLowerCase()}.
+                  </p>
+                )}
               </div>
             )}
 
@@ -484,6 +528,7 @@ export function GuestFormDialog({
             </Button>
           </DialogFooter>
         </form>
+        {canScanLicence && <LicenceScanDialog open={scanOpen} onOpenChange={setScanOpen} onRead={fillFromLicence} />}
       </DialogContent>
     </Dialog>
   );

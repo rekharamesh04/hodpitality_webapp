@@ -5,6 +5,7 @@ import { QUERY_KEYS } from '@/constants';
 import { intakeService, type CardImage, type IntakeSettings, type IntakeSettingsKey, type VerifyIdInput } from '@/services/intake.service';
 import type { PersonEntity } from '@/services/document.service';
 import type { QuestionnaireAnswers } from '@/constants/intake';
+import type { LicenceRead } from '@/lib/licence-barcode';
 import { documentKeys } from './usePersonDocuments';
 
 export const intakeKeys = {
@@ -65,8 +66,8 @@ function onFail(fallback: string) {
 export function useScanId(entity: PersonEntity, personId: string) {
   const refresh = useRefreshIntake(entity, personId);
   return useMutation({
-    mutationFn: ({ front, back }: { front: CardImage; back: CardImage | null }) =>
-      intakeService.scanId(entity, personId, front, back, 'desk'),
+    mutationFn: ({ front, back, barcode = null }: { front: CardImage; back: CardImage | null; barcode?: LicenceRead | null }) =>
+      intakeService.scanId(entity, personId, front, back, 'desk', barcode),
     onSuccess: () => { refresh(); popup.success('ID added — verify it against the person'); },
     onError: onFail('Could not add the ID'),
   });

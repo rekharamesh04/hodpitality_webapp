@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera } from 'lucide-react';
+import { Camera, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -9,6 +9,8 @@ import { cn } from '@/lib/utils';
 const MAX_EDGE = 1600;
 /** The pause between frames handed to `onFrame`: a few a second, so an iPad stays responsive. */
 const FRAME_GAP_MS = 250;
+/** How long the frame shows green once `onFrame` has found what it looked for, before moving on. */
+const FOUND_PAUSE_MS = 600;
 
 /**
  * A live camera framed for a card (an ID or an insurance card), and one button.
@@ -19,22 +21,28 @@ const FRAME_GAP_MS = 250;
  * data URL.
  *
  * `onFrame`, when given, is shown each frame at the camera's full resolution, one at a time, while the
- * camera runs (the kiosk looks for a licence's barcode in them). When it answers true, that very frame
- * becomes the photo, as if the button had been pressed.
+ * camera runs (the kiosk looks for a licence's barcode in them). When it answers true, the frame turns
+ * green with `foundLabel` for a moment, so the person sees it worked, and that very frame becomes the
+ * photo, as if the button had been pressed.
  */
 export function CardCamera({
-  onCapture, onCancel, onFrame, hint, facing = 'user', large = false, captureLabel = 'Take photo', cancelLabel = 'Cancel',
+  onCapture, onCancel, onFrame, hint, foundLabel = 'Barcode read', facing = 'user', large = false,
+  captureLabel = 'Take photo', cancelLabel = 'Cancel', manualCapture = true,
 }: {
   onCapture: (dataUrl: string) => void;
   onCancel: () => void;
   onFrame?: (frame: ImageData) => Promise<boolean>;
   /** A line under the picture, such as "Looking for the barcode…". */
   hint?: string;
+  /** Shown over the green frame once `onFrame` answered true. */
+  foundLabel?: string;
   facing?: 'user' | 'environment';
   /** The kiosk's big touch targets. */
   large?: boolean;
   captureLabel?: string;
   cancelLabel?: string;
+  /** False: no photo button; only `onFrame` finding what it looks for takes the picture. */
+  manualCapture?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -47,6 +55,10 @@ export function CardCamera({
   const scanning = !!onFrame;
   // Set once a photo is taken, so a frame still being looked at cannot take a second one.
   const taken = useRef(false);
+  // `onFrame` found it: the frame is green until the photo is handed over.
+  const [found, setFound] = useState(false);
+  const handOver = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (handOver.current) clearTimeout(handOver.current); }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -114,7 +126,8 @@ export function CardCamera({
           const photo = photoOf(canvas, canvas.width, canvas.height);
           if (photo) {
             taken.current = true;
-            onCaptureRef.current(photo);
+            setFound(true);
+            handOver.current = setTimeout(() => onCaptureRef.current(photo), FOUND_PAUSE_MS);
             return;
           }
         }
@@ -142,7 +155,16 @@ export function CardCamera({
             />
             {/* A card's shape (ID-1, 85.6 × 54 mm), so the person knows how close to hold it. */}
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
-              <div className="aspect-[85.6/54] w-[78%] rounded-2xl border-4 border-dashed border-white/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
+              <div className={cn(
+                'flex aspect-[85.6/54] w-[78%] items-center justify-center rounded-2xl border-4 shadow-[0_0_0_9999px_rgba(0,0,0,0.35)] transition-colors',
+                found ? 'border-solid border-green-500 bg-green-500/20' : 'border-dashed border-white/80',
+              )}>
+                {found && (
+                  <span className={cn('flex items-center gap-2 rounded-full bg-green-600 px-4 py-2 font-semibold text-white', large ? 'text-2xl' : 'text-sm')}>
+                    <Check className={large ? 'h-7 w-7' : 'h-4 w-4'} /> {foundLabel}
+                  </span>
+                )}
+              </div>
             </div>
           </>
         )}
@@ -151,15 +173,17 @@ export function CardCamera({
         <p className={cn('text-center text-muted-foreground', large ? 'text-lg' : 'text-sm')} role="status" aria-live="polite">{hint}</p>
       )}
       <div className={cn('flex w-full flex-col gap-3 sm:flex-row sm:justify-center', !large && 'sm:justify-end')}>
-        <Button
-          type="button"
-          size={large ? 'lg' : 'sm'}
-          className={cn(large && 'h-16 px-10 text-xl')}
-          onClick={capture}
-          disabled={!!error || !ready}
-        >
-          <Camera className={cn('mr-2', large ? 'h-6 w-6' : 'h-4 w-4')} /> {captureLabel}
-        </Button>
+        {manualCapture && (
+          <Button
+            type="button"
+            size={large ? 'lg' : 'sm'}
+            className={cn(large && 'h-16 px-10 text-xl')}
+            onClick={capture}
+            disabled={!!error || !ready || found}
+          >
+            <Camera className={cn('mr-2', large ? 'h-6 w-6' : 'h-4 w-4')} /> {captureLabel}
+          </Button>
+        )}
         <Button
           type="button"
           size={large ? 'lg' : 'sm'}

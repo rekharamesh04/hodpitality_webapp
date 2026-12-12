@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertOctagon, AlertTriangle, ArrowLeft, Check, ClipboardList, CreditCard, IdCard, Loader2, RotateCcw,
+  AlertOctagon, AlertTriangle, ArrowLeft, Check, CheckCircle2, ClipboardList, CreditCard, IdCard, Loader2, RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -13,7 +13,7 @@ import {
   answerProblem, reasonProblem,
   type CardSide, type IntakeStep, type QuestionnaireAnswers, type UrgentSymptom, type YesNoKey,
 } from '@/constants/intake';
-import { licenceExpired, type LicenceRead } from '@/lib/licence-barcode';
+import { licenceDescription, licenceExpired, monthAndYear, titleCase, type LicenceRead } from '@/lib/licence-barcode';
 import { preloadLicenceReader, readLicenceFrame } from '@/lib/licence-reader';
 import { cn, getFriendlyErrorMessage, toLocalDateInput } from '@/lib/utils';
 
@@ -30,6 +30,8 @@ type View =
   | { kind: 'insurance_none'; back: 'insurance_ask' | 'insurance_changed' }
   | { kind: 'capture'; doc: Doc; side: CardSide; front?: string }
   | { kind: 'review'; doc: Doc; side: CardSide; image: string; front?: string }
+  /** The barcode was read: "Got it, Rahul", for the patient to say it is their card. */
+  | { kind: 'id_read'; front: string; back: string; read: LicenceRead }
   /** The barcode says this ID has expired. */
   | { kind: 'id_expired'; front: string; back: string; read: LicenceRead }
   | { kind: 'saving'; message: string }
@@ -65,9 +67,11 @@ const DOC_WORDS: Record<Doc, { name: string; icon: typeof IdCard }> = {
  * With `readIdBarcode` (the hospital's setting), the camera looks for the barcode on the back of a US
  * driver's license or state ID while the patient holds it up, and takes the photo itself once it has
  * read it (lib/licence-reader.ts). What it read goes to the API with the photos, which compares the
- * name and birth date with the record; staff then confirm with one click. The kiosk shows none of it,
- * except that the card has expired — something the patient is holding in their hand. A patient may
- * say no, and then only the photos are taken.
+ * name and birth date with the record; staff then confirm with one click. The kiosk shows the patient
+ * only what is on the card in their hand — the first name, the state and kind of card, the month it
+ * expires — so they can tell it read their card. Never the birth date, the number, the address, or
+ * whether it matched the record: that is for staff. A patient may say no, and then only the photos
+ * are taken.
  */
 export function KioskIntakeFlow({
   personId, first, steps, readIdBarcode = false, onEnd, onError,
@@ -145,8 +149,9 @@ export function KioskIntakeFlow({
     } else if (licenceExpired(read, toLocalDateInput())) {
       setView({ kind: 'id_expired', front, back: image, read });
     } else {
-      // A barcode that reads is a sharp photo: no need to ask whether the writing is clear.
-      saveCard(doc, front, image, read);
+      // A barcode that reads is a sharp photo: no need to ask whether the writing is clear, only
+      // whether it is their card.
+      setView({ kind: 'id_read', front, back: image, read });
     }
   }
 
@@ -356,6 +361,7 @@ export function KioskIntakeFlow({
             hint={view.doc === 'id' && view.side === 'back' && scanBarcode
               ? 'Hold the barcode inside the frame. The photo is taken by itself once it is read.'
               : undefined}
+            foundLabel="Barcode read"
             onCapture={(image) => {
               if (view.side === 'back' && view.front) backTaken(view.doc, view.front, image);
               else setView({ kind: 'review', doc: view.doc, side: view.side, image, front: view.front });
@@ -387,6 +393,25 @@ export function KioskIntakeFlow({
               <RotateCcw className="mr-3 h-6 w-6" /> Retake
             </Button>
           </div>
+        </>
+      )}
+
+      {view.kind === 'id_read' && (
+        <>
+          <CheckCircle2 className="h-16 w-16 text-green-600" aria-hidden="true" />
+          <div className="text-center">
+            <h1 className="text-4xl font-bold tracking-tight">Got it, {titleCase(view.read.firstName)}</h1>
+            <p className="mt-3 text-xl text-muted-foreground">
+              {licenceDescription(view.read)} &middot; valid until {monthAndYear(view.read.expiresOn)}
+            </p>
+          </div>
+          <Button size="lg" className={cn(big, 'w-full')}
+            onClick={() => saveCard('id', view.front, view.back, view.read)}>
+            <Check className="mr-3 h-6 w-6" /> Yes, that&rsquo;s my ID
+          </Button>
+          <Button size="lg" variant="secondary" className={cn(big, 'w-full')} onClick={() => toCapture('id', 'front')}>
+            <RotateCcw className="mr-3 h-6 w-6" /> Not my ID &mdash; scan again
+          </Button>
         </>
       )}
 

@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { aamvaDate, licenceExpired, parseLicenceBarcode } from './licence-barcode';
+import {
+  aamvaDate, licenceDescription, licenceExpired, monthAndYear, parseLicenceBarcode, parseLicenceDetails, scannerTextProblem,
+  titleCase,
+} from './licence-barcode';
 
 // Made-up people in the layouts real cards use. "\n" ends an element, "\r" a subfile; the header is
 // "@", LF, RS, CR, then "ANSI ", the issuer number, the AAMVA version, the state's version, the number
@@ -79,6 +82,80 @@ describe('parseLicenceBarcode', () => {
     expect(parseLicenceBarcode(sloppy)).toMatchObject({ idType: 'drivers_license', lastName: 'SAMPLE', expiresOn: '2030-01-31' });
     const garbled = VIRGINIA_DL.replace('ANSI 6360000900', 'ANSI 63600x0900');
     expect(parseLicenceBarcode(garbled)).toMatchObject({ lastName: 'SAMPLE', idLast4: '5789' });
+  });
+});
+
+describe('parseLicenceDetails (the desk’s patient form)', () => {
+  it('gives the full name and the address, in ordinary capitals, as well as the ID check’s read', () => {
+    expect(parseLicenceDetails(VIRGINIA_DL)).toEqual({
+      read: parseLicenceBarcode(VIRGINIA_DL),
+      fullName: 'Jane Q Sample',
+      address: '123 Main Street, Richmond, VA 23269',
+    });
+  });
+
+  it('keeps a ZIP+4, a second address line and a suffix', () => {
+    const text = VIRGINIA_DL
+      .replace('DAK232690000  ', 'DAK232691234  ')
+      .replace('DAG123 MAIN STREET', 'DAG4500 21ST STREET' + LF + 'DAHAPT 4B')
+      .replace('DADQ', 'DADQUINN' + LF + 'DCUJR');
+    expect(parseLicenceDetails(text)).toMatchObject({
+      fullName: 'Jane Quinn Sample Jr',
+      address: '4500 21st Street, Apt 4B, Richmond, VA 23269-1234',
+    });
+    expect(parseLicenceDetails(VIRGINIA_DL.replace('DADQ', 'DADNONE' + LF + 'DCUIII'))?.fullName).toBe('Jane Sample III');
+  });
+
+  it('finds middle names on older cards, and Canadian postal codes', () => {
+    const v3 = HEADER + 'ANSI 636020030001DL00410120' + 'DLDAQ12345' + LF + 'DCSO\'NEIL-PARK' + LF +
+      'DCTLIAM JAMES' + LF + 'DBB02281980' + LF + 'DBA02282031' + LF + 'DAG1 KING ST W' + LF + 'DAITORONTO' + LF +
+      'DAJON' + LF + 'DAKM5H2N2' + '\r';
+    expect(parseLicenceDetails(v3)).toMatchObject({ fullName: "Liam James O'Neil-Park", address: '1 King St W, Toronto, ON M5H 2N2' });
+    const old = HEADER + 'ANSI 6360100101DL00290120' + 'DLDAQ987654321' + LF + 'DAASMITH,JOHN,PAUL' + LF +
+      'DBB19750102' + LF + 'DBA20270102' + LF + 'DAJFL' + '\r';
+    expect(parseLicenceDetails(old)).toEqual({ read: parseLicenceBarcode(old), fullName: 'John Paul Smith' });
+  });
+
+  it('gives no address when the card has no street or city, and nothing for what is not a licence', () => {
+    expect(parseLicenceDetails(VIRGINIA_DL.replace('DAIRICHMOND', 'DAI'))?.address).toBeUndefined();
+    expect(parseLicenceDetails('not a licence at all, just some text')).toBeNull();
+  });
+});
+
+describe('titleCase', () => {
+  it('writes names and places the way people do', () => {
+    expect(titleCase("O'BRIEN-SMITH")).toBe("O'Brien-Smith");
+    expect(titleCase('MARY ANN DE LA CRUZ')).toBe('Mary Ann De La Cruz');
+    expect(titleCase('221B BAKER ST APT 3C')).toBe('221B Baker St Apt 3C');
+    expect(titleCase('1ST AVE 2ND FL')).toBe('1st Ave 2nd Fl');
+  });
+});
+
+describe('scannerTextProblem (a handheld scanner at the desk)', () => {
+  it('says nothing about a licence that reads, or about a few stray keys', () => {
+    expect(scannerTextProblem(VIRGINIA_DL)).toBeNull();
+    expect(scannerTextProblem('abc')).toBeNull();
+  });
+
+  it('reads what a scanner types into a text box: its Enter key gives line feeds only', () => {
+    const typed = VIRGINIA_DL.replace(/\r/g, '\n').replace(/\x1e/g, '');
+    expect(parseLicenceBarcode(typed)).toMatchObject({ lastName: 'SAMPLE', expiresOn: '2030-01-31' });
+  });
+
+  it('explains a scanner that drops the line breaks, and a barcode that is not a licence', () => {
+    expect(scannerTextProblem(VIRGINIA_DL.replace(/[\r\n\x1e]/g, ''))).toMatch(/without line breaks/);
+    expect(scannerTextProblem('0123456789012345678901234567890')).toMatch(/not the barcode on a US driver/);
+  });
+});
+
+describe('what the kiosk shows the patient', () => {
+  it('names the card and its expiry month, nothing more', () => {
+    const read = parseLicenceBarcode(VIRGINIA_DL)!;
+    expect(licenceDescription(read)).toBe('Virginia driver’s license');
+    expect(licenceDescription({ idType: 'state_id', issuer: 'TX' })).toBe('Texas ID card');
+    expect(licenceDescription({ idType: 'state_id' })).toBe('ID card');
+    expect(licenceDescription({ idType: 'drivers_license', issuer: 'ZZ' })).toBe('ZZ driver’s license');
+    expect(monthAndYear('2030-01-31')).toBe('January 2030');
   });
 });
 

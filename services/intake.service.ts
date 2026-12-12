@@ -15,11 +15,13 @@ export interface IntakeSettings {
   requireId: boolean;
   requireInsurance: boolean;
   requireQuestionnaire: boolean;
-  /** Read the barcode on the back of a US driver's license or state ID at the kiosk. */
+  /** Read the barcode on the back of a US driver's license or state ID, to check the ID (kiosk and desk). */
   readIdBarcode: boolean;
+  /** Let the desk fill in a patient's name, birth date and address from a licence's barcode. */
+  fillFromIdBarcode: boolean;
 }
 
-export type IntakeSettingsKey = 'requireId' | 'requireInsurance' | 'requireQuestionnaire' | 'readIdBarcode';
+export type IntakeSettingsKey = 'requireId' | 'requireInsurance' | 'requireQuestionnaire' | 'readIdBarcode' | 'fillFromIdBarcode';
 
 /**
  * What the kiosk read from the ID's barcode, as staff see it: the ID's details, and whether the name and

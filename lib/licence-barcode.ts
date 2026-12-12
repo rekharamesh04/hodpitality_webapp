@@ -5,10 +5,15 @@
  * must carry it (6 CFR 37.19). Its text is a header, then "data elements": a three-letter code and a value
  * per line — DCS family name, DAC first name, DBB birth date, DBA expiry, DAQ licence number, DAJ state.
  *
- * Only what the API needs is taken out (see app/intake.py, clean_barcode_read): the kind of card, the
- * names and birth date to compare with the patient's record, the expiry, the last 4 characters of the
- * number and the issuing state. The rest (address, height, eye colour…) is never looked at. The API keeps
- * only the ID details and whether the name and birth date matched.
+ * Two uses, kept apart:
+ *  - The ID check (parseLicenceBarcode, kiosk and desk): only what the API needs — the kind of card, the
+ *    names and birth date to compare with the patient's record, the expiry, the last 4 characters of the
+ *    number and the issuing state. The API keeps only the ID details and whether the name and birth date
+ *    matched (see app/intake.py, clean_barcode_read).
+ *  - Filling in the desk's patient form (parseLicenceDetails, desk only, its own setting): the full name,
+ *    birth date and address as well, put into the form for staff to check and save. Nothing is sent until
+ *    they save it.
+ * Height, eye colour and the rest are never looked at.
  *
  * A barcode is not proof that the card is genuine or belongs to the person holding it: staff still look.
  */
@@ -132,6 +137,111 @@ export function parseLicenceBarcode(text: string): LicenceRead | null {
   const issuer = (el.get('DAJ') ?? '').trim().toUpperCase();
   if (/^[A-Z]{2}$/.test(issuer)) read.issuer = issuer;
   return read;
+}
+
+/** What the desk's patient form can be filled with: the ID check's read, plus the name and address in full. */
+export interface LicenceDetails {
+  read: LicenceRead;
+  /** "Jane Q Sample Jr", in ordinary capitals. */
+  fullName: string;
+  /** "123 Main Street, Apt 4, Richmond, VA 23269", when the card has a street and city. */
+  address?: string;
+}
+
+const UNSET = /^(NONE|UNAVL|UNKNOWN|N\/A)$/i;
+
+/**
+ * A name or place from the card (which prints capitals) in ordinary capitals: "O'BRIEN-SMITH" →
+ * "O'Brien-Smith", "21ST STREET APT 4B" → "21st Street Apt 4B". "MCDONALD" becomes "Mcdonald": staff
+ * see the result before it is saved.
+ */
+export function titleCase(value: string): string {
+  return value.replace(/[A-Za-z]+/g, (word: string, at: number, all: string) => {
+    if (/\d/.test(all[at - 1] ?? '')) return /^(st|nd|rd|th)$/i.test(word) ? word.toLowerCase() : word.toUpperCase();
+    return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  });
+}
+
+/** A US ZIP or Canadian postal code as people write it: "232690000" → "23269", "232691234" → "23269-1234". */
+function postalCode(value: string | undefined): string {
+  const code = (value ?? '').replace(/\s+/g, '').toUpperCase();
+  if (/^\d{9}$/.test(code)) return code.endsWith('0000') ? code.slice(0, 5) : `${code.slice(0, 5)}-${code.slice(5)}`;
+  if (/^\d{5}/.test(code)) return code.slice(0, 5);
+  if (/^[A-Z]\d[A-Z]\d[A-Z]\d$/.test(code)) return `${code.slice(0, 3)} ${code.slice(3)}`;
+  return code.slice(0, 10);
+}
+
+/**
+ * The licence with the patient's full name and address, for the desk's patient form; null as for
+ * parseLicenceBarcode.
+ */
+export function parseLicenceDetails(text: string): LicenceDetails | null {
+  const read = parseLicenceBarcode(text);
+  if (!read) return null;
+  const header = subfileTypes(text) ?? looseHeader(text);
+  const el = dataElements(text.slice(header!.bodyStart), header!.types);
+  const clean = (code: string) => {
+    const value = (el.get(code) ?? '').replace(/\s+/g, ' ').trim();
+    return UNSET.test(value) ? '' : value.slice(0, 80);
+  };
+
+  // Middle names: their own element since 2005 (DAD); before that after the first name (DCT), or third in DAA.
+  const full = (el.get('DAA') ?? '').split(',');
+  const middle = clean('DAD') || (el.get('DCT') ?? '').trim().split(/[,\s]+/).slice(1).join(' ')
+    || (full.length > 2 ? full.slice(2).join(' ').trim() : '');
+  const suffix = clean('DCU') || clean('DAE');
+  const fullName = [read.firstName, middle, read.lastName].filter(Boolean).map(titleCase).join(' ')
+    + (suffix ? ` ${/^(I{1,3}|IV|V)$/i.test(suffix) ? suffix.toUpperCase() : titleCase(suffix)}` : '');
+
+  const street = [clean('DAG'), clean('DAH')].filter(Boolean).map(titleCase).join(', ');
+  const city = titleCase(clean('DAI'));
+  const region = [read.issuer ?? clean('DAJ').toUpperCase(), postalCode(el.get('DAK'))].filter(Boolean).join(' ');
+  const details: LicenceDetails = { read, fullName };
+  if (street && city) details.address = [street, city, region].filter(Boolean).join(', ');
+  return details;
+}
+
+/**
+ * Why a handheld scanner's text did not read as a licence, in words for the desk; null when it did
+ * or there is too little to tell. Scanners act as keyboards, and many leave out the line breaks
+ * between a licence's fields unless they are set to send them.
+ */
+export function scannerTextProblem(text: string): string | null {
+  if (parseLicenceBarcode(text)) return null;
+  if (text.trim().length < 20) return null;
+  if (!/ANSI |AAMVA/.test(text)) return 'That was not the barcode on a US driver\u2019s license or state ID. Scan the large barcode on the back.';
+  if (!/[\r\n]/.test(text.slice(text.search(/ANSI |AAMVA/)))) {
+    return 'The scanner sent the barcode without line breaks between its fields. Set it to send control characters (its manual calls this "AAMVA" or "driver\u2019s license" mode), or use the camera.';
+  }
+  return 'The barcode was read, but the license\u2019s name or expiry date is missing from it. Enter the details by hand.';
+}
+
+const ISSUERS: Record<string, string> = {
+  AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut',
+  DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois',
+  IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland',
+  MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana',
+  NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York',
+  NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania',
+  RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah',
+  VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming',
+  AS: 'American Samoa', GU: 'Guam', MP: 'Northern Mariana Islands', PR: 'Puerto Rico', VI: 'U.S. Virgin Islands',
+  AB: 'Alberta', BC: 'British Columbia', MB: 'Manitoba', NB: 'New Brunswick', NL: 'Newfoundland and Labrador',
+  NS: 'Nova Scotia', NT: 'Northwest Territories', NU: 'Nunavut', ON: 'Ontario', PE: 'Prince Edward Island',
+  QC: 'Quebec', SK: 'Saskatchewan', YT: 'Yukon',
+};
+
+/** "Virginia driver's license", "Texas ID card": the card in words, from what the barcode says. */
+export function licenceDescription(read: Pick<LicenceRead, 'idType' | 'issuer'>): string {
+  const place = read.issuer ? ISSUERS[read.issuer] ?? read.issuer : '';
+  const kind = read.idType === 'drivers_license' ? 'driver\u2019s license' : 'ID card';
+  return place ? `${place} ${kind}` : kind.charAt(0).toUpperCase() + kind.slice(1);
+}
+
+/** "May 2030": an expiry date the way it is said aloud, whatever the browser's time zone. */
+export function monthAndYear(isoDate: string): string {
+  const [y, m] = isoDate.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
 /** True when the card's expiry date is before `today` (YYYY-MM-DD, the kiosk's own date). */

@@ -18,7 +18,12 @@ const ROWS: { key: Key; label: string; detail: string }[] = [
   {
     key: 'readIdBarcode',
     label: "Read the barcode on driver's licenses",
-    detail: "The kiosk reads the barcode on the back of a US driver's license or state ID and checks the name and birth date against the record, so staff confirm with one click instead of typing. Only the ID type, expiry, last 4 and state are kept. Patients can ask for a check by hand instead. Some states limit barcode reading: check yours.",
+    detail: "The kiosk (and the desk, when adding an ID) reads the barcode on the back of a US driver's license or state ID and checks the name and birth date against the record, so staff confirm with one click instead of typing. Only the ID type, expiry, last 4 and state are kept. Patients can ask for a check by hand instead. Some states limit barcode reading: check yours.",
+  },
+  {
+    key: 'fillFromIdBarcode',
+    label: "Fill in patient details from a driver's license",
+    detail: "At the desk, \"Scan driver's license\" in the patient form fills in the name, date of birth and address from the license's barcode, with a handheld scanner, this computer's camera or a photo. Staff check the details before saving. Unlike the ID check, this keeps what the barcode says. California's law (Civil Code 1798.90.1) limits that to set purposes: switch this off there unless your counsel agrees. Some other states limit it too: check yours.",
   },
   {
     key: 'requireInsurance',

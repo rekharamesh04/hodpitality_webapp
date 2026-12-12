@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ZXING_WASM_SHA256, ZXING_WASM_VERSION } from 'zxing-wasm/reader';
-import type { LicenceRead } from './licence-barcode';
+import { parseLicenceDetails, type LicenceRead } from './licence-barcode';
 import { decoderUrl, findLicence, rotateFrame, STRAIGHTEN_DEGREES } from './licence-reader';
 
 describe('the decoder this site serves', () => {
@@ -77,5 +77,11 @@ describe('a licence held at an angle', () => {
     const found: (LicenceRead | null)[] = [];
     for (const turn of STRAIGHTEN_DEGREES) found.push(await findLicence(full, rotateFrame(tilted, turn)));
     expect(found.find(Boolean)).toMatchObject({ firstName: 'RAHUL', lastName: 'SHARMA', idLast4: '5789', issuer: 'VA' });
+
+    // The desk's patient form reads the same barcode for the full name and address.
+    const turn = STRAIGHTEN_DEGREES[found.findIndex(Boolean)];
+    expect(await findLicence(full, rotateFrame(tilted, turn), parseLicenceDetails)).toMatchObject({
+      fullName: 'Rahul Sharma', address: '123 Main Street, Richmond, VA 23269', read: { birthDate: '1990-05-01' },
+    });
   }, 30_000);
 });

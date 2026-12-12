@@ -228,7 +228,8 @@ export function PatientIntakeCard({ entity, personId, personName }: { entity: Pe
         description="A driver's license, state ID card, passport or military ID. Front required; add the back if it has details on it. A new ID replaces the one on file."
         submitLabel="Save ID"
         isSubmitting={scanId.isPending}
-        onSubmit={(front, back) => scanId.mutate({ front, back }, { onSuccess: close })}
+        readBarcode={intake?.settings?.readIdBarcode === true}
+        onSubmit={(front, back, barcode) => scanId.mutate({ front, back, barcode }, { onSuccess: close })}
       />
       <VerifyIdDialog
         open={dialog === 'verifyId'}

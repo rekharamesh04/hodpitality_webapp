@@ -1,5 +1,8 @@
 import { parseLicenceBarcode, type LicenceRead } from './licence-barcode';
 
+/** Turns barcode text into what the caller wants: the kiosk's minimal read, or the desk's full details. */
+export type LicenceParser<T> = (text: string) => T | null;
+
 /**
  * Reads the barcode on a US driver's license or state ID from a camera frame, in the browser.
  *
@@ -104,38 +107,88 @@ function loadReader(): Promise<Reader | null> {
   return loading ?? Promise.resolve(null);
 }
 
+/**
+ * A picture file (a phone photo of the back of a licence) as pixels for the decoder, its longest edge
+ * at most `maxEdge`: a 12-megapixel photo is slow to search and no easier to read. Null when this
+ * browser cannot open it (HEIC outside Safari, say).
+ */
+export async function imageFileToPixels(file: Blob, maxEdge = 2400): Promise<ImageData | null> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    return ctx.getImageData(0, 0, canvas.width, canvas.height);
+  } catch {
+    return null;
+  }
+}
+
 /** Starts fetching the decoder (about 1 MB) before the camera opens, so the first frame is not kept waiting. */
 export function preloadLicenceReader(): void {
   if (typeof window !== 'undefined' && typeof WebAssembly !== 'undefined') void loadReader();
 }
 
-/** The licence in this frame, or null: no barcode, not a licence, or no decoder on this browser. */
-export async function readLicenceFrame(frame: ImageData): Promise<LicenceRead | null> {
+/**
+ * The licence in this camera frame, or null: no barcode, not a licence, or no decoder on this browser.
+ * Each call tries the frame as it is and one turned copy (see STRAIGHTEN_DEGREES): call it on every frame.
+ */
+export async function readLicenceFrame(frame: ImageData): Promise<LicenceRead | null>;
+export async function readLicenceFrame<T>(frame: ImageData, parse: LicenceParser<T>): Promise<T | null>;
+export async function readLicenceFrame<T>(
+  frame: ImageData,
+  parse: LicenceParser<T> = parseLicenceBarcode as unknown as LicenceParser<T>,
+): Promise<T | null> {
+  return decode(async (reader) => {
+    const found = await findLicence(reader, frame, parse);
+    if (found) return found;
+    const turn = STRAIGHTEN_DEGREES[nextTurn++ % STRAIGHTEN_DEGREES.length];
+    return findLicence(reader, rotateFrame(frame, turn), parse);
+  });
+}
+
+/** The licence in one still picture (a photo file), trying it as it is and at every turn. */
+export async function readLicenceImage<T>(image: ImageData, parse: LicenceParser<T>): Promise<T | null> {
+  return decode(async (reader) => {
+    const found = await findLicence(reader, image, parse);
+    if (found) return found;
+    for (const turn of STRAIGHTEN_DEGREES) {
+      const straightened = await findLicence(reader, rotateFrame(image, turn), parse);
+      if (straightened) return straightened;
+    }
+    return null;
+  });
+}
+
+/** Runs `work` with the decoder; null when there is none, and a decoder that keeps throwing is set aside. */
+async function decode<T>(work: (reader: Reader) => Promise<T | null>): Promise<T | null> {
   if (failures >= MAX_FAILURES || typeof WebAssembly === 'undefined') return null;
   const reader = await loadReader();
   if (!reader) return null;
   try {
-    const read = await findLicence(reader, frame);
-    if (read) {
-      failures = 0;
-      return read;
-    }
-    const turn = STRAIGHTEN_DEGREES[nextTurn++ % STRAIGHTEN_DEGREES.length];
-    const straightened = await findLicence(reader, rotateFrame(frame, turn));
+    const result = await work(reader);
     failures = 0;
-    return straightened;
+    return result;
   } catch (err) {
     failures += 1;
     if (failures === MAX_FAILURES) console.warn('The licence barcode reader keeps failing; IDs will be checked by eye.', err);
+    return null;
   }
-  return null;
 }
 
-/** The first licence barcode the decoder finds in this image, parsed. */
-export async function findLicence(
+/** The first licence barcode the decoder finds in this image, parsed (by default, as the ID check's read). */
+export async function findLicence(reader: Pick<Reader, 'readBarcodes'>, image: ImageData): Promise<LicenceRead | null>;
+export async function findLicence<T>(reader: Pick<Reader, 'readBarcodes'>, image: ImageData, parse: LicenceParser<T>): Promise<T | null>;
+export async function findLicence<T>(
   reader: Pick<Reader, 'readBarcodes'>,
   image: ImageData,
-): Promise<LicenceRead | null> {
+  parse: LicenceParser<T> = parseLicenceBarcode as unknown as LicenceParser<T>,
+): Promise<T | null> {
   const results = await reader.readBarcodes(image, {
     formats: ['PDF417'],
     tryHarder: true,
@@ -145,8 +198,8 @@ export async function findLicence(
   });
   for (const result of results) {
     if (!result.isValid) continue;
-    const read = parseLicenceBarcode(result.text);
-    if (read) return read;
+    const parsed = parse(result.text);
+    if (parsed) return parsed;
   }
   return null;
 }
