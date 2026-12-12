@@ -214,6 +214,12 @@ export default function KioskPage() {
       const first = kioskGreetingName(name);
       const today = toLocalDateInput();
 
+      // A hospital's intake status is asked for alongside the visits, not after them: one round trip
+      // less for every check-in. Its answer is only used if this turns out to be a check-in.
+      const intake = hotel ? null : intakeStepsFor(guestId).then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
       const [appointments, checkIns] = await Promise.all([
         appointmentService.getAppointments({ guestId, date: today }),
         checkInService.getCheckIns({ guestId }),
@@ -237,7 +243,9 @@ export default function KioskPage() {
         }
       } else if (decision.kind === 'check_in') {
         // What the organisation requires and this person has not given yet (hospitals only).
-        const { steps, readIdBarcode } = await intakeStepsFor(guestId);
+        const got = await (intake ?? intakeStepsFor(guestId).then((value) => ({ ok: true as const, value })));
+        if (!got.ok) throw got.error;
+        const { steps, readIdBarcode } = got.value;
         if (steps.length) {
           busy.current = false;
           setScreen({ name: 'intake', guestId, first, method, steps, readIdBarcode });

@@ -104,6 +104,9 @@ export function KioskIntakeFlow({
   const scanBarcode = readIdBarcode && !noBarcode;
   // What the camera read from the back of the ID it is showing now; cleared whenever a new photo starts.
   const barcode = useRef<LicenceRead | null>(null);
+  // What the camera shows over the green frame the moment it reads the barcode (the same, safe, words
+  // as the "Got it" screen: never the birth date, number or address).
+  const [readSummary, setReadSummary] = useState<string | null>(null);
 
   // ── Leaving an abandoned screen ──
   // The parent hands a new onEnd each render; the clock must not restart with it, or a screen that
@@ -130,6 +133,7 @@ export function KioskIntakeFlow({
   /** A new photo: nothing read yet. */
   function toCapture(doc: Doc, side: CardSide, front?: string) {
     barcode.current = null;
+    setReadSummary(null);
     setView({ kind: 'capture', doc, side, front });
   }
 
@@ -138,6 +142,7 @@ export function KioskIntakeFlow({
     const read = await readLicenceFrame(frame);
     if (!read) return false;
     barcode.current = read;
+    setReadSummary(`${titleCase(read.firstName)} \u00b7 ${licenceDescription(read)} \u00b7 valid until ${monthAndYear(read.expiresOn)}`);
     return true;
   }
 
@@ -362,6 +367,8 @@ export function KioskIntakeFlow({
               ? 'Hold the barcode inside the frame. The photo is taken by itself once it is read.'
               : undefined}
             foundLabel="Barcode read"
+            foundDetail={readSummary}
+            foundPauseMs={1400}
             onCapture={(image) => {
               if (view.side === 'back' && view.front) backTaken(view.doc, view.front, image);
               else setView({ kind: 'review', doc: view.doc, side: view.side, image, front: view.front });

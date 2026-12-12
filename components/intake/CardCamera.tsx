@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Camera, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -22,12 +22,13 @@ const FOUND_PAUSE_MS = 600;
  *
  * `onFrame`, when given, is shown each frame at the camera's full resolution, one at a time, while the
  * camera runs (the kiosk looks for a licence's barcode in them). When it answers true, the frame turns
- * green with `foundLabel` for a moment, so the person sees it worked, and that very frame becomes the
- * photo, as if the button had been pressed.
+ * green with `foundLabel` and `foundDetail` (what was read, set by the caller inside `onFrame`) for
+ * `foundPauseMs`, so the person sees what it read, and that very frame becomes the photo, as if the
+ * button had been pressed.
  */
 export function CardCamera({
-  onCapture, onCancel, onFrame, hint, foundLabel = 'Barcode read', facing = 'user', large = false,
-  captureLabel = 'Take photo', cancelLabel = 'Cancel', manualCapture = true,
+  onCapture, onCancel, onFrame, hint, foundLabel = 'Barcode read', foundDetail, foundPauseMs = FOUND_PAUSE_MS,
+  facing = 'user', large = false, captureLabel = 'Take photo', cancelLabel = 'Cancel', manualCapture = true,
 }: {
   onCapture: (dataUrl: string) => void;
   onCancel: () => void;
@@ -36,6 +37,10 @@ export function CardCamera({
   hint?: string;
   /** Shown over the green frame once `onFrame` answered true. */
   foundLabel?: string;
+  /** What was read, under `foundLabel`: set it in `onFrame` before answering true. */
+  foundDetail?: ReactNode;
+  /** How long the green frame and `foundDetail` stay up before the photo is handed over. */
+  foundPauseMs?: number;
   facing?: 'user' | 'environment';
   /** The kiosk's big touch targets. */
   large?: boolean;
@@ -51,7 +56,8 @@ export function CardCamera({
   const mirrored = facing === 'user';
   const onFrameRef = useRef(onFrame);
   const onCaptureRef = useRef(onCapture);
-  useEffect(() => { onFrameRef.current = onFrame; onCaptureRef.current = onCapture; });
+  const pauseRef = useRef(foundPauseMs);
+  useEffect(() => { onFrameRef.current = onFrame; onCaptureRef.current = onCapture; pauseRef.current = foundPauseMs; });
   const scanning = !!onFrame;
   // Set once a photo is taken, so a frame still being looked at cannot take a second one.
   const taken = useRef(false);
@@ -127,7 +133,7 @@ export function CardCamera({
           if (photo) {
             taken.current = true;
             setFound(true);
-            handOver.current = setTimeout(() => onCaptureRef.current(photo), FOUND_PAUSE_MS);
+            handOver.current = setTimeout(() => onCaptureRef.current(photo), pauseRef.current);
             return;
           }
         }
@@ -160,9 +166,19 @@ export function CardCamera({
                 found ? 'border-solid border-green-500 bg-green-500/20' : 'border-dashed border-white/80',
               )}>
                 {found && (
-                  <span className={cn('flex items-center gap-2 rounded-full bg-green-600 px-4 py-2 font-semibold text-white', large ? 'text-2xl' : 'text-sm')}>
-                    <Check className={large ? 'h-7 w-7' : 'h-4 w-4'} /> {foundLabel}
-                  </span>
+                  <div
+                    className={cn(
+                      'flex max-w-[92%] flex-col items-center gap-1 rounded-2xl bg-green-600 text-center text-white shadow-lg',
+                      large ? 'px-6 py-3' : 'px-3 py-2',
+                    )}
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <span className={cn('flex items-center gap-2 font-semibold', large ? 'text-2xl' : 'text-sm')}>
+                      <Check className={large ? 'h-7 w-7' : 'h-4 w-4'} /> {foundLabel}
+                    </span>
+                    {foundDetail && <div className={cn('leading-snug', large ? 'text-xl' : 'text-xs')}>{foundDetail}</div>}
+                  </div>
                 )}
               </div>
             </div>

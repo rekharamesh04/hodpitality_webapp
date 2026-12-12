@@ -11,12 +11,17 @@ import { HandheldScanBox } from './HandheldScanBox';
 import { DOCUMENT_ACCEPT } from '@/services/document.service';
 import type { CardImage } from '@/services/intake.service';
 import { formatPlainDate, type CardSide } from '@/constants/intake';
-import { licenceDescription, licenceExpired, parseLicenceBarcode, type LicenceRead } from '@/lib/licence-barcode';
+import { licenceDescription, licenceExpired, parseLicenceBarcode, titleCase, type LicenceRead } from '@/lib/licence-barcode';
 import { imageFileToPixels, preloadLicenceReader, readLicenceFrame, readLicenceImage } from '@/lib/licence-reader';
 import { toLocalDateInput } from '@/lib/utils';
 
 /** Same limit as the documents panel; the upload link refuses larger files anyway. */
 const MAX_BYTES = 8 * 1024 * 1024;
+
+/** The name on a licence read, in ordinary capitals: "Rahul Sharma". */
+function readName(read: LicenceRead): string {
+  return titleCase(`${read.firstName} ${read.lastName}`);
+}
 
 /** Where the licence barcode came from: the back's picture, or a handheld scanner. */
 type BarcodeRead = { value: LicenceRead; from: 'back' | 'scanner' };
@@ -99,7 +104,9 @@ export function CardScanDialog({
                 <p className="flex flex-wrap items-center gap-x-2">
                   <CheckCircle2 className="h-4 w-4 text-green-600" aria-hidden="true" />
                   <span>
-                    Barcode read: {licenceDescription(read.value)}
+                    Barcode read: <span className="font-medium">{readName(read.value)}</span>
+                    {read.value.birthDate ? `, born ${formatPlainDate(read.value.birthDate)}` : ''}
+                    {' \u2014 '}{licenceDescription(read.value)}
                     {read.value.idLast4 ? `, ending ${read.value.idLast4}` : ''}, expires {formatPlainDate(read.value.expiresOn)}.
                   </span>
                   <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => setRead(null)} disabled={isSubmitting}>
@@ -147,6 +154,7 @@ function SidePicker({
   readBarcode?: boolean;
 }) {
   const found = useRef<LicenceRead | null>(null);
+  const [foundDetail, setFoundDetail] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [camera, setCamera] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -181,11 +189,14 @@ function SidePicker({
             const read = await readLicenceFrame(frame);
             if (!read) return false;
             found.current = read;
+            setFoundDetail(`${readName(read)}${read.birthDate ? ` \u00b7 born ${formatPlainDate(read.birthDate)}` : ''} \u00b7 ${licenceDescription(read)}, expires ${formatPlainDate(read.expiresOn)}`);
             return true;
           } : undefined}
+          foundDetail={foundDetail}
+          foundPauseMs={900}
           hint={readBarcode ? 'A license\u2019s barcode is read, and the photo taken, once it is inside the frame.' : undefined}
-          onCapture={(dataUrl) => { onChange({ dataUrl }, found.current); found.current = null; setCamera(false); }}
-          onCancel={() => { found.current = null; setCamera(false); }}
+          onCapture={(dataUrl) => { onChange({ dataUrl }, found.current); found.current = null; setFoundDetail(null); setCamera(false); }}
+          onCancel={() => { found.current = null; setFoundDetail(null); setCamera(false); }}
         />
       ) : value ? (
         <div className="space-y-2">
