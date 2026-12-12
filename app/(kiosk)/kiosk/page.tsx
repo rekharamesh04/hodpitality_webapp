@@ -7,6 +7,10 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/common/EmptyState';
 import { KioskCamera } from '@/components/kiosk/KioskCamera';
 import { KioskIntakeFlow, type KioskIntakeEnd } from '@/components/kiosk/KioskIntakeFlow';
+import { KioskHotelFlow, type KioskHotelEnd } from '@/components/kiosk/KioskHotelFlow';
+import { WifiPanel } from '@/components/hotel/WifiPanel';
+import { hotelCheckinService, type HotelSettings, type RegistrationInput } from '@/services/hotel-checkin.service';
+import type { HotelStep, WifiDetails } from '@/constants/hotel-checkin';
 import { LogoMark } from '@/components/brand/LogoMark';
 import { useTerminology } from '@/hooks';
 import { useQueryClient } from '@tanstack/react-query';
@@ -65,6 +69,11 @@ import type { Appointment } from '@/types';
  * what is already on file, for the same reason: a phone number is not a secret. A patient with an
  * urgent symptom is checked in at once, flagged urgent, and sent to the desk. One without an ID is
  * sent to the desk, which can check anyone in.
+ *
+ * Hotels: the same kiosk checks guests in, asking for a driver's license, agreement to a hold on a
+ * card for incidentals, the car and a signature on the registration card
+ * (components/kiosk/KioskHotelFlow.tsx), then shows the hotel's Wi-Fi. No token, no doctor, and no
+ * checkout here: a hotel checks guests out at the front desk, where the bill is settled.
  */
 
 type Screen =
@@ -76,7 +85,8 @@ type Screen =
   | { name: 'phone'; digits: string }
   | { name: 'working'; message: string }
   | { name: 'intake'; guestId: string; first: string; method: string; steps: IntakeStep[] }
-  | { name: 'checked_in'; first: string; doctor?: string; token?: number; already?: boolean; answersNotSaved?: boolean }
+  | { name: 'hotel_intake'; guestId: string; first: string; method: string; steps: HotelStep[]; settings: HotelSettings }
+  | { name: 'checked_in'; first: string; doctor?: string; token?: number; already?: boolean; answersNotSaved?: boolean; registrationNotSaved?: boolean; wifi?: WifiDetails }
   | { name: 'urgent'; first: string; symptoms: string[] }
   | { name: 'see_desk'; first: string; detail: string }
   | { name: 'checkout'; first: string; guestId: string; charges: KioskCharge[]; total: number }
@@ -91,6 +101,8 @@ const RESULT_MS = 12_000;
 const CAMERA_IDLE_MS = 60_000;
 /** "Go to the desk now" stays up longer: it must be read. */
 const URGENT_MS = 30_000;
+/** A hotel guest's Wi-Fi stays up long enough to copy down or scan. */
+const WIFI_MS = 45_000;
 
 const NOTICE_ICONS: Record<FaceNoticeTopic, typeof ScanFace> = {
   compare: ScanFace,
@@ -110,6 +122,9 @@ function policyAddress(): string {
 export default function KioskPage() {
   const t = useTerminology();
   const router = useRouter();
+  // A hotel's kiosk: license, card, car and signature instead of the hospital's intake.
+  const hotel = t.slug === 'hospitality';
+  const home = hotel ? '/front-desk' : '/opd';
   const { data: billing } = useBillingSettings();
   const qc = useQueryClient();
   // The organisation this kiosk serves: the staff member's own, or the one a super admin opened.
@@ -136,11 +151,12 @@ export default function KioskPage() {
   useEffect(() => {
     const terminal = ['checked_in', 'done', 'not_recognised', 'phone_not_found', 'error', 'see_desk'].includes(screen.name);
     const ms = screen.name === 'urgent' ? URGENT_MS
+      : screen.name === 'checked_in' && hotel ? WIFI_MS
       : terminal ? RESULT_MS : ['consent', 'camera', 'phone', 'checkout', 'exit'].includes(screen.name) ? CAMERA_IDLE_MS : 0;
     if (!ms) return;
     const timer = setTimeout(reset, ms);
     return () => clearTimeout(timer);
-  }, [screen, reset]);
+  }, [screen, reset, hotel]);
 
   /** The token a doctor's queue gives this visit — the same numbering as the OPD board. */
   async function tokenFor(a?: Appointment): Promise<number | undefined> {
@@ -204,7 +220,22 @@ export default function KioskPage() {
       ]);
       const decision = kioskDecision({ appointments, checkIns, today, standardFee });
 
-      if (decision.kind === 'check_in') {
+      if (hotel) {
+        // What the hotel requires for this stay, and its Wi-Fi — read fresh for every guest, as a
+        // kiosk stays on this page all day.
+        const status = await hotelStatusFor(guestId);
+        const wifi = status?.settings.wifi;
+        if (decision.kind !== 'check_in') {
+          // Already in: the Wi-Fi again, and checkout is at the desk, where the bill is settled.
+          setScreen({ name: 'checked_in', first, already: true, wifi });
+        } else if (status && status.steps.length) {
+          busy.current = false;
+          setScreen({ name: 'hotel_intake', guestId, first, method, steps: status.steps, settings: status.settings });
+          return;
+        } else {
+          await completeCheckIn(guestId, first, method, null, null, wifi);
+        }
+      } else if (decision.kind === 'check_in') {
         // What the organisation requires and this person has not given yet (hospitals only).
         const steps = await intakeStepsFor(guestId);
         if (steps.length) {
@@ -246,14 +277,35 @@ export default function KioskPage() {
     }
   }
 
-  /** Check in, with this visit's questionnaire when one was asked, and say where to go. */
-  async function completeCheckIn(guestId: string, first: string, method: string, answers: QuestionnaireAnswers | null) {
+  /** A hotel guest's steps, and the hotel's terms to sign. An API from before hotel check-in: none. */
+  async function hotelStatusFor(guestId: string): Promise<{ steps: HotelStep[]; settings: HotelSettings } | null> {
+    try {
+      const status = await hotelCheckinService.getStatus('guest', guestId);
+      if (status.kind !== 'hotel' || !status.settings?.available) return null;
+      return { steps: status.steps ?? [], settings: status.settings };
+    } catch (err: any) {
+      if (err?.response?.status === 404 && /route not found/i.test(String(err?.response?.data?.error ?? ''))) return null;
+      throw err;
+    }
+  }
+
+  /** Check in, with this visit's questionnaire (a hospital) or registration (a hotel) when one was asked, and say where to go. */
+  async function completeCheckIn(
+    guestId: string, first: string, method: string, answers: QuestionnaireAnswers | null,
+    registration: RegistrationInput | null = null, wifi?: WifiDetails,
+  ) {
     setScreen({ name: 'working', message: 'Checking you in…' });
     const today = toLocalDateInput();
     const visit = await checkInService.checkIn({
       guestId, method, venue: 'Reception kiosk',
       ...(answers ? { intake: answers, intakeSource: 'kiosk' as const } : {}),
+      ...(registration ? { registration, registrationSource: 'kiosk' as const } : {}),
     });
+    if (hotel) {
+      // No token and no room number: this screen faces the lobby.
+      setScreen({ name: 'checked_in', first, wifi, registrationNotSaved: !!registration && visit?.registrationSaved === false });
+      return;
+    }
     if (answers?.urgent.length) {
       setScreen({ name: 'urgent', first, symptoms: answers.urgent });
       return;
@@ -278,6 +330,22 @@ export default function KioskPage() {
       await completeCheckIn(s.guestId, s.first, s.method, end.answers);
     } catch (err) {
       setScreen({ name: 'error', message: getFriendlyErrorMessage(err, 'Check-in did not finish. Please see the reception desk.') });
+    } finally {
+      busy.current = false;
+    }
+  }
+
+  async function endHotelIntake(s: Extract<Screen, { name: 'hotel_intake' }>, end: KioskHotelEnd) {
+    if (busy.current) return;
+    if (end.kind === 'desk') {
+      setScreen({ name: 'see_desk', first: s.first, detail: end.detail });
+      return;
+    }
+    busy.current = true;
+    try {
+      await completeCheckIn(s.guestId, s.first, s.method, null, end.registration, s.settings.wifi);
+    } catch (err) {
+      setScreen({ name: 'error', message: getFriendlyErrorMessage(err, 'Check-in did not finish. Please see the front desk.') });
     } finally {
       busy.current = false;
     }
@@ -317,7 +385,7 @@ export default function KioskPage() {
   async function tryExit(digits: string) {
     if (await kioskPinMatches(tenant, digits)) {
       setKioskActive(tenant, false);
-      router.push('/opd');
+      router.push(home);
       return;
     }
     setScreen({ name: 'exit', digits: '', error: 'That PIN is not right.' });
@@ -346,8 +414,8 @@ export default function KioskPage() {
     );
   }
 
-  // The kiosk belongs to a hospital's front door, as the OPD queue does.
-  if (!t.has('opd')) {
+  // The kiosk belongs to a hospital's front door, as the OPD queue does, or a hotel's lobby.
+  if (!t.has('opd') && !hotel) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6">
         <EmptyState
@@ -385,7 +453,7 @@ export default function KioskPage() {
           submitLabel={screen.first ? 'Save PIN' : 'Next'}
           onChange={(digits) => setScreen({ ...screen, digits })}
           onSubmit={() => setupPin(screen)}
-          onCancel={() => router.push('/opd')}
+          onCancel={() => router.push(home)}
           cancelLabel="Back to the portal"
         />
       )}
@@ -496,7 +564,7 @@ export default function KioskPage() {
         <Keypad
           icon={Smartphone}
           title="Your phone number"
-          subtitle="The number the clinic has on file for you."
+          subtitle={hotel ? 'The number the hotel has on file for you.' : 'The number the clinic has on file for you.'}
           placeholder="Tap the numbers"
           digits={screen.digits}
           maxDigits={15}
@@ -525,6 +593,36 @@ export default function KioskPage() {
         />
       )}
 
+      {screen.name === 'hotel_intake' && (
+        <KioskHotelFlow
+          personId={screen.guestId}
+          first={screen.first}
+          steps={screen.steps}
+          settings={screen.settings}
+          money={money}
+          onEnd={(end) => endHotelIntake(screen, end)}
+          onError={(message) => setScreen({ name: 'error', message })}
+        />
+      )}
+
+      {screen.name === 'checked_in' && hotel && (
+        <Result icon={screen.already ? LogIn : CheckCircle2} tone="success" onDone={reset}
+          title={screen.already ? `You’re already checked in, ${screen.first}` : `You’re checked in, ${screen.first}`}>
+          {screen.registrationNotSaved && (
+            <p className="rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3 text-lg text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              Your signature and details did not save. Please tell the front desk.
+            </p>
+          )}
+          <p className="text-xl text-muted-foreground">
+            {screen.already
+              ? 'Checking out? Please see the front desk, where your bill is settled.'
+              : 'Please collect your room key at the front desk.'}
+          </p>
+          <WifiPanel wifi={screen.wifi} large />
+          <p className="text-lg text-muted-foreground">Enjoy your stay.</p>
+        </Result>
+      )}
+
       {screen.name === 'urgent' && (
         <Result icon={Siren} tone="urgent" onDone={reset} title={`Please go to the reception desk now, ${screen.first}`}>
           <p className="text-2xl">You&rsquo;re checked in. A member of staff will see you right away.</p>
@@ -539,7 +637,7 @@ export default function KioskPage() {
         </Result>
       )}
 
-      {screen.name === 'checked_in' && (
+      {screen.name === 'checked_in' && !hotel && (
         <Result icon={screen.already ? LogIn : CheckCircle2} tone="success" onDone={reset}
           title={screen.already ? `You’re already checked in, ${screen.first}` : `You’re checked in, ${screen.first}`}>
           {screen.answersNotSaved && (

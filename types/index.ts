@@ -667,6 +667,12 @@ export interface Appointment {
    * record (GET /guests/{id}/intake).
    */
   intake?: VisitIntakeSummary;
+  /**
+   * A hotel stay's registration, in brief — written by the backend when the guest signs at the
+   * kiosk or the desk, or the desk records the card. The full record is on the guest
+   * (GET /guests/{id}/intake).
+   */
+  registration?: StayRegistrationSummary;
   /** What the doctor wrote in the consultation: findings, diagnosis, advice. */
   consultNotes?: string;
   /** Set by the backend when the session is closed as completed or incomplete. */
@@ -675,6 +681,18 @@ export interface Appointment {
   /** Why an incomplete session ended early, or any note left when closing it. */
   sessionNote?: string;
   incompleteAt?: string;
+}
+
+/** What a hotel booking carries of its stay's registration. */
+export interface StayRegistrationSummary {
+  id: string;
+  createdAt?: string;
+  source?: 'kiosk' | 'desk';
+  signed: boolean;
+  incidentalsAgreed: boolean;
+  vehicle?: { hasVehicle: boolean; make?: string; model?: string; plate?: string } | null;
+  /** Brand and last 4 digits only, once the desk has taken the card on its terminal. */
+  card?: { brand: string; last4: string } | null;
 }
 
 /** What a visit carries of its check-in questionnaire. */

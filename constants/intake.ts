@@ -45,6 +45,8 @@ export const INSURANCE_STATUS_LABEL: Record<InsuranceStatus, string> = {
 export const INTAKE_DOCUMENT_LABELS: Record<string, string> = {
   government_id: 'Government ID',
   insurance_card: 'Insurance card',
+  // A hotel guest's signed registration card (constants/hotel-checkin.ts). Kept with the guest.
+  signature: 'Signed registration card',
 };
 
 export function isIntakeDocument(category?: string): boolean {

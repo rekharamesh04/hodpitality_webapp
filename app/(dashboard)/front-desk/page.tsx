@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  LogIn, LogOut, BedDouble, AlertTriangle, Plus, RefreshCw, KeyRound, CalendarDays, Crown, CreditCard, Receipt,
+  LogIn, LogOut, BedDouble, AlertTriangle, Plus, RefreshCw, KeyRound, CalendarDays, Crown, CreditCard, Receipt, Tablet, UserRound,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,6 +21,11 @@ import { RecordAppointmentPaymentDialog } from '@/components/dialogs/RecordAppoi
 import { useAppointments, useUpdateAppointmentStatus } from '@/hooks/useAppointments';
 import { useVenues } from '@/hooks/useVenues';
 import { useTerminology } from '@/hooks';
+import { useCreateRegistration, useHotelSettings, useUpdateRegistration } from '@/hooks/useHotelCheckin';
+import { useBillingSettings } from '@/hooks/usePharmacies';
+import { WifiPanel } from '@/components/hotel/WifiPanel';
+import { RecordCardDialog, RegistrationDialog } from '@/components/hotel/HotelDialogs';
+import { cardBrandLabel, vehicleSummary } from '@/constants/hotel-checkin';
 import { cn, formatCurrency, getFriendlyErrorMessage, getInitials, toLocalDateInput } from '@/lib/utils';
 import type { Appointment, Venue } from '@/types';
 
@@ -41,6 +46,10 @@ import type { Appointment, Venue } from '@/types';
  * What a venue does NOT carry is housekeeping state — there is no
  * clean/dirty flag in the API — so occupancy here is derived from whether a
  * booking is actually in the room today, and nothing is invented beyond that.
+ *
+ * A hotel also sees each booking's check-in registration (signed, car, the
+ * card taken for incidentals) and the guest Wi-Fi to hand over, and can open
+ * the self check-in kiosk from here.
  */
 
 type Pile = 'arriving' | 'in_house' | 'departing';
@@ -57,6 +66,10 @@ function pileOf(a: Appointment): Pile | null {
 export default function FrontDeskPage() {
   const t = useTerminology();
   const router = useRouter();
+  const hotel = t.slug === 'hospitality';
+  const { data: hotelSettings } = useHotelSettings({ enabled: hotel });
+  const { data: billing } = useBillingSettings();
+  const currency = billing?.currency ?? 'USD';
 
   const [date, setDate] = useState(toLocalDateInput());
   const [floorFilter, setFloorFilter] = useState<string>('');
@@ -74,6 +87,12 @@ export default function FrontDeskPage() {
   const setSelected = (a: Appointment | null) => setSelectedId(a?.id ?? null);
   const unpaid = !!selected && selected.paymentStatus !== 'paid' && Number(selected.amount ?? 0) > 0;
   const payerName = selected ? selected.customerName || selected.guestName || '' : '';
+  // The guest behind the selected booking: a hotel registers them, and records their card, from here.
+  const personId = selected ? selected.customerId || selected.guestId || '' : '';
+  const createRegistration = useCreateRegistration('guest', personId);
+  const updateRegistration = useUpdateRegistration('guest', personId);
+  const [registerOpen, setRegisterOpen] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false);
   const arriving = rows.filter((a) => pileOf(a) === 'arriving');
   const inHouse = rows.filter((a) => pileOf(a) === 'in_house');
   const departing = rows.filter((a) => pileOf(a) === 'departing');
@@ -148,6 +167,11 @@ export default function FrontDeskPage() {
             <Button size="sm" variant="outline" onClick={() => refetch()} disabled={isFetching} aria-label="Refresh">
               <RefreshCw className={cn('h-4 w-4', isFetching && 'animate-spin')} />
             </Button>
+            {hotel && (
+              <Button size="sm" variant="outline" onClick={() => router.push('/kiosk')}>
+                <Tablet className="mr-2 h-4 w-4" /> Self check-in kiosk
+              </Button>
+            )}
             <Button size="sm" onClick={() => setCreateOpen(true)}>
               <Plus className="mr-2 h-4 w-4" /> New {t.visit.one.toLowerCase()}
             </Button>
@@ -331,6 +355,52 @@ export default function FrontDeskPage() {
 
               {selected.notes && <p className="rounded bg-muted px-3 py-2 text-sm">{selected.notes}</p>}
 
+              {hotel && (
+                <div className="space-y-3">
+                  <div className="rounded-lg border p-3">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold">Check-in registration</p>
+                      {(selected.customerId || selected.guestId) && (
+                        <Button size="sm" variant="ghost" onClick={() => router.push(`/guests/${selected.customerId || selected.guestId}`)}>
+                          <UserRound className="mr-2 h-4 w-4" /> Open {t.person.one.toLowerCase()} record
+                        </Button>
+                      )}
+                    </div>
+                    {selected.registration ? (
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                        <Field label="Signature" value={selected.registration.signed ? 'Signed' : 'Not signed'} />
+                        <Field label="Car" value={vehicleSummary(selected.registration.vehicle) || 'Not asked'} plain />
+                        <Field
+                          label="Card for incidentals"
+                          value={selected.registration.card
+                            ? `${cardBrandLabel(selected.registration.card.brand)} •••• ${selected.registration.card.last4}`
+                            : 'Not recorded yet'}
+                          plain
+                        />
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        Not registered yet. The kiosk asks for the license, card, car and signature at check-in, or register the{' '}
+                        {t.person.one.toLowerCase()} here.
+                      </p>
+                    )}
+                    {personId && hotelSettings?.available && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {!selected.registration && (
+                          <Button size="sm" onClick={() => setRegisterOpen(true)}>Register {t.person.one.toLowerCase()}</Button>
+                        )}
+                        {selected.registration && !selected.registration.card && (
+                          <Button size="sm" variant="outline" onClick={() => setCardOpen(true)}>
+                            <CreditCard className="mr-2 h-4 w-4" /> Record card
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {(pileOf(selected) === 'arriving' || pileOf(selected) === 'in_house') && <WifiPanel wifi={hotelSettings?.wifi} />}
+                </div>
+              )}
+
               <Separator />
 
               <div className="flex flex-wrap gap-2">
@@ -374,6 +444,36 @@ export default function FrontDeskPage() {
         )}
 
         <CreateAppointmentDialog open={createOpen} onOpenChange={setCreateOpen} />
+        {hotel && hotelSettings?.available && selected && personId && (
+          <>
+            <RegistrationDialog
+              open={registerOpen}
+              onOpenChange={setRegisterOpen}
+              personName={payerName}
+              settings={hotelSettings}
+              money={(n) => formatCurrency(n, currency)}
+              currency={currency}
+              isSubmitting={createRegistration.isPending}
+              onSubmit={(input) => createRegistration.mutate(
+                { ...input, appointmentId: selected.id },
+                { onSuccess: () => setRegisterOpen(false) },
+              )}
+            />
+            {selected.registration && (
+              <RecordCardDialog
+                open={cardOpen}
+                onOpenChange={setCardOpen}
+                defaultHold={hotelSettings.incidentalsHold}
+                currency={currency}
+                isSubmitting={updateRegistration.isPending}
+                onSubmit={(card) => updateRegistration.mutate(
+                  { registrationId: selected.registration!.id, card },
+                  { onSuccess: () => setCardOpen(false) },
+                )}
+              />
+            )}
+          </>
+        )}
         <RecordAppointmentPaymentDialog open={payOpen} onOpenChange={setPayOpen} appointment={selected} />
       </div>
     </TooltipProvider>
@@ -428,6 +528,7 @@ function Pile({
                 <p className="truncate text-sm font-semibold">{a.customerName || a.guestName}</p>
                 <p className="truncate text-xs text-muted-foreground">
                   {a.room ? `${t.place.one} ${a.room}` : `No ${t.place.one.toLowerCase()}`} · {a.startTime}
+                  {a.registration?.signed ? ' · signed' : ''}
                 </p>
               </div>
               {a.paymentStatus && a.paymentStatus !== 'paid' && Number(a.amount ?? 0) > 0 && (
@@ -443,11 +544,12 @@ function Pile({
   );
 }
 
-function Field({ label, value }: { label: string; value: string }) {
+function Field({ label, value, plain = false }: { label: string; value: string; plain?: boolean }) {
   return (
     <div>
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-0.5 text-sm font-medium capitalize">{value}</p>
+      {/* `plain`: shown as written — a plate or a card brand must not be re-capitalised. */}
+      <p className={cn('mt-0.5 text-sm font-medium', !plain && 'capitalize')}>{value}</p>
     </div>
   );
 }

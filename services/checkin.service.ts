@@ -4,6 +4,13 @@ import { API_ENDPOINTS } from '@/constants';
 import { uploadService } from './upload.service';
 import type { CheckIn, CheckInStats, TableFilters } from '@/types';
 import type { QuestionnaireAnswers } from '@/constants/intake';
+import type { RegistrationInput } from './hotel-checkin.service';
+
+/** What POST /check-ins answers: the visit, and how its questionnaire or registration went. */
+type CheckInReply = CheckIn & {
+  intakeId?: string; intakeSaved?: boolean; intakeUrgent?: string[];
+  registrationId?: string; registrationSaved?: boolean;
+};
 
 export interface CheckInFilters extends TableFilters {
   /** One person's visits — their history on the profile page. */
@@ -73,12 +80,18 @@ export const checkInService = {
    * `intake` is the visit's questionnaire (a hospital's kiosk): saved with the check-in, on the
    * visit it matches. `intakeSaved: false` in the reply means the visit was logged but the answers
    * were not — the patient should give them to the desk.
+   *
+   * `registration` is a hotel stay's car, agreement to the incidentals hold and signature (a
+   * hotel's kiosk), the same way: `registrationSaved: false` means the guest is checked in but
+   * should sign at the desk. A 409 TERMS_CHANGED means the hotel changed its terms while the guest
+   * was signing; nothing was written.
    */
   async checkIn(payload: {
     guestId?: string; method?: string; venue?: string; event?: string; appointmentId?: string;
     intake?: QuestionnaireAnswers; intakeSource?: 'kiosk' | 'desk';
-  }): Promise<CheckIn & { intakeId?: string; intakeSaved?: boolean; intakeUrgent?: string[] }> {
-    const { data } = await api.post<CheckIn & { intakeId?: string; intakeSaved?: boolean; intakeUrgent?: string[] }>(API_ENDPOINTS.CHECK_INS, {
+    registration?: RegistrationInput; registrationSource?: 'kiosk' | 'desk';
+  }): Promise<CheckInReply> {
+    const { data } = await api.post<CheckInReply>(API_ENDPOINTS.CHECK_INS, {
       ...payload,
       checkInMethod: payload.method ?? 'Manual',
     });

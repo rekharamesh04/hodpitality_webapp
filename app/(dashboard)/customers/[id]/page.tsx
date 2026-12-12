@@ -22,6 +22,7 @@ import { FaceCheckInCard } from '@/components/faces/FaceCheckInCard';
 import { CreateAppointmentDialog } from '@/components/dialogs/CreateAppointmentDialog';
 import { PatientPrescriptionsCard } from '@/components/prescriptions/PatientPrescriptionsCard';
 import { PatientIntakeCard } from '@/components/intake/PatientIntakeCard';
+import { GuestCheckinCard } from '@/components/hotel/GuestCheckinCard';
 
 import {
   useCustomer, useUpdateCustomer, useDeleteCustomer, useUnenrollCustomerFace, useRecordCustomerFaceDeclined,
@@ -230,6 +231,8 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
 
         {/* What a hospital asks at check-in: ID, insurance and the questionnaire */}
         {t.slug === 'healthcare' && <PatientIntakeCard entity="customer" personId={resolvedId} personName={customer.name} />}
+        {/* What a hotel asks at check-in: license, card for incidentals, car and signature */}
+        {t.slug === 'hospitality' && <GuestCheckinCard entity="customer" personId={resolvedId} personName={customer.name} />}
 
         {/* Current, upcoming and past visits, payments and reports */}
         <PersonHistory entity="customer" personId={resolvedId} personName={customer.name} onBook={() => setBookOpen(true)} />

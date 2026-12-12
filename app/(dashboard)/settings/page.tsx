@@ -16,6 +16,7 @@ import { canManageStaff, roleLabel } from '@/constants/roles';
 import { useTerminology } from '@/hooks';
 import { BillingSettingsCard } from '@/components/settings/BillingSettingsCard';
 import { IntakeSettingsCard } from '@/components/settings/IntakeSettingsCard';
+import { HotelCheckinSettingsCard } from '@/components/settings/HotelCheckinSettingsCard';
 import { TimezoneSettingsCard } from '@/components/settings/TimezoneSettingsCard';
 import { ApprovedNetworksCard } from '@/components/settings/ApprovedNetworksCard';
 import { ZocdocSettingsCard } from '@/components/integrations/ZocdocSettingsCard';
@@ -276,6 +277,7 @@ export default function SettingsPage() {
           <ApprovedNetworksCard />
           <BillingSettingsCard />
           {t.slug === 'healthcare' && <IntakeSettingsCard />}
+          {t.slug === 'hospitality' && <HotelCheckinSettingsCard />}
           {isClinicalIndustry(t.slug) && <ZocdocSettingsCard />}
         </TabsContent>
 
