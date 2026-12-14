@@ -30,6 +30,8 @@ export function useGuest(id: string) {
     queryKey: guestKeys.detail(id),
     queryFn:  () => guestService.getGuest(id),
     enabled:  !!id,
+    // Not found stays not found: asking again only delays the page (which then tries the id as a customer).
+    retry: (failures, err: any) => err?.response?.status !== 404 && failures < 1,
   });
 }
 

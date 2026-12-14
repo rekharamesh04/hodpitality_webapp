@@ -1,7 +1,9 @@
 'use client';
 
-import { use, useState } from 'react';
+import { use, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
+import { customerService } from '@/services/customer.service';
 import {
   ArrowLeft, Pencil, Trash2, Camera, Mail, Phone, MapPin,
   StickyNote, CalendarClock, UserRoundCheck, UserCheck, Clock, CalendarDays, Hotel, CalendarPlus, ShieldCheck,
@@ -53,6 +55,20 @@ export default function GuestDetailPage({ params }: { params: Promise<{ id: stri
   const router = useRouter();
 
   const { data: guest, isLoading, isError, error, refetch } = useGuest(id);
+  // Lists that do not know which kind of record a person is (check-ins, the dashboard, events…)
+  // link every person here, but GET /guests/{id} knows only guests. On a 404, look the id up as a
+  // customer and open that page instead of "not found".
+  const guestNotFound = isError && (error as any)?.response?.status === 404;
+  const asCustomer = useQuery({
+    queryKey: ['guest-page-as-customer', id],
+    queryFn: () => customerService.getCustomer(id),
+    enabled: guestNotFound,
+    retry: false,
+  });
+  const isCustomer = guestNotFound && asCustomer.isSuccess && !!asCustomer.data;
+  useEffect(() => {
+    if (isCustomer) router.replace(`/customers/${id}`);
+  }, [isCustomer, id, router]);
   const updateMutation = useUpdateGuest();
   const deleteMutation = useDeleteGuest();
   const unenrollFace = useUnenrollFace();
@@ -85,7 +101,7 @@ export default function GuestDetailPage({ params }: { params: Promise<{ id: stri
     checkIn.mutate({ guestId: id }, { onSuccess: () => refetch() });
   }
 
-  if (isLoading) {
+  if (isLoading || (guestNotFound && (asCustomer.isPending || isCustomer))) {
     return (
       <div className="mx-auto max-w-6xl space-y-6">
         <Skeleton className="h-8 w-40" />
