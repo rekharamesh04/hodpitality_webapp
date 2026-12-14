@@ -84,7 +84,7 @@ type Screen =
   | { name: 'camera' }
   | { name: 'phone'; digits: string }
   | { name: 'working'; message: string }
-  | { name: 'intake'; guestId: string; first: string; method: string; steps: IntakeStep[]; readIdBarcode: boolean }
+  | { name: 'intake'; guestId: string; first: string; method: string; steps: IntakeStep[] }
   | { name: 'hotel_intake'; guestId: string; first: string; method: string; steps: HotelStep[]; settings: HotelSettings }
   | { name: 'checked_in'; first: string; doctor?: string; token?: number; already?: boolean; answersNotSaved?: boolean; registrationNotSaved?: boolean; wifi?: WifiDetails }
   | { name: 'urgent'; first: string; symptoms: string[] }
@@ -245,10 +245,10 @@ export default function KioskPage() {
         // What the organisation requires and this person has not given yet (hospitals only).
         const got = await (intake ?? intakeStepsFor(guestId).then((value) => ({ ok: true as const, value })));
         if (!got.ok) throw got.error;
-        const { steps, readIdBarcode } = got.value;
+        const { steps } = got.value;
         if (steps.length) {
           busy.current = false;
-          setScreen({ name: 'intake', guestId, first, method, steps, readIdBarcode });
+          setScreen({ name: 'intake', guestId, first, method, steps });
           return;
         }
         await completeCheckIn(guestId, first, method, null);
@@ -273,17 +273,17 @@ export default function KioskPage() {
   }
 
   /**
-   * The intake steps a check-in needs now, and whether to read a licence's barcode. An API from before
+   * The intake steps a check-in needs now. An API from before
    * intake answers 404 for the route; then the kiosk checks people in as it always did. Any other
    * failure is a real problem.
    */
-  async function intakeStepsFor(guestId: string): Promise<{ steps: IntakeStep[]; readIdBarcode: boolean }> {
+  async function intakeStepsFor(guestId: string): Promise<{ steps: IntakeStep[] }> {
     try {
       const status = await intakeService.getStatus('guest', guestId);
-      return { steps: status.steps ?? [], readIdBarcode: status.settings?.readIdBarcode === true };
+      return { steps: status.steps ?? [] };
     } catch (err: any) {
       if (err?.response?.status === 404 && /route not found/i.test(String(err?.response?.data?.error ?? ''))) {
-        return { steps: [], readIdBarcode: false };
+        return { steps: [] };
       }
       throw err;
     }
@@ -600,7 +600,6 @@ export default function KioskPage() {
           personId={screen.guestId}
           first={screen.first}
           steps={screen.steps}
-          readIdBarcode={screen.readIdBarcode}
           onEnd={(end) => endIntake(screen, end)}
           onError={(message) => setScreen({ name: 'error', message })}
         />

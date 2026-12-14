@@ -185,8 +185,9 @@ export const intakeService = {
   },
 
   /**
-   * The ID as its barcode read it, with no photos (a hospital that reads barcodes). Staff can add
-   * photos later with scanId; photos added without a barcode of their own keep this read.
+   * The ID as its barcode read it, with no photos (an organisation that reads barcodes). Staff can add
+   * photos later with scanId from the desk; photos added there without a barcode of their own keep this
+   * read, unless the ID has expired. Photos from the kiosk are always a new ID.
    */
   async saveIdFromBarcode(entity: PersonEntity, personId: string, barcode: LicenceRead, source: IntakeSource): Promise<PersonIntake> {
     const { data } = await api.put<PersonIntake>(`${base(entity, personId)}/id`, { barcode, source });

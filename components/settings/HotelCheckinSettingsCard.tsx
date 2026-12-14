@@ -120,9 +120,9 @@ export function HotelCheckinSettingsCard() {
                 <div className="space-y-0.5">
                   <Label htmlFor="hotel-readIdBarcode">Read the barcode on US driver&rsquo;s licenses</Label>
                   <p className="text-sm text-muted-foreground">
-                    The kiosk reads the barcode on the back of a US driver&rsquo;s license or state ID by itself and saves the
-                    license from it &mdash; no photos, nothing to tap. Staff confirm it with one click and can add photos by hand.
-                    Guests can always skip it and show their ID at the desk.
+                    At the front desk only: &ldquo;Scan license barcode&rdquo; and ID photos added there read the barcode on the
+                    back of a US driver&rsquo;s license or state ID, so staff confirm with one click instead of typing. The kiosk
+                    always takes photos of the front and back, which staff see on the guest&rsquo;s record.
                   </p>
                   <p className="text-xs text-amber-700 dark:text-amber-400">
                     Off unless you turn it on: some states limit reading license barcodes (for example Texas and California).

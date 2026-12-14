@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Car, Check, CreditCard, IdCard, Loader2, PenLine, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Car, Check, CreditCard, IdCard, Loader2, PenLine, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CardCamera } from '@/components/intake/CardCamera';
@@ -13,19 +13,13 @@ import {
   type HotelStep, type Vehicle, type VehicleDraft,
 } from '@/constants/hotel-checkin';
 import type { CardSide } from '@/constants/intake';
-import { licenceDescription, licenceExpired, monthAndYear, titleCase, type LicenceRead } from '@/lib/licence-barcode';
-import { preloadLicenceReader, readLicenceFrame } from '@/lib/licence-reader';
-import { cn, getFriendlyErrorMessage, toLocalDateInput } from '@/lib/utils';
+import { cn, getFriendlyErrorMessage } from '@/lib/utils';
 
 /** No touch for this long: the guest has walked away, so nothing they typed stays on screen. */
 const IDLE_MS = 120_000;
 
 type View =
   | { kind: 'id_intro' }
-  /** The camera, looking for the barcode on the back of the licence. `attempt` restarts it. */
-  | { kind: 'id_scan'; attempt: number }
-  /** The barcode says this licence has expired. */
-  | { kind: 'id_expired'; read: LicenceRead }
   | { kind: 'capture'; side: CardSide; front?: string }
   | { kind: 'review'; side: CardSide; image: string; front?: string }
   | { kind: 'card' }
@@ -53,13 +47,9 @@ export type KioskHotelEnd =
  * The card itself is never asked for here: the guest agrees to the hold, and the desk takes the
  * card on the hotel's own terminal when they collect their key (see constants/hotel-checkin.ts).
  *
- * With the hotel's `readIdBarcode` setting (off unless it turns it on), the licence step is the camera
- * alone: it reads the barcode on the back of a US driver's license or state ID and the licence is
- * saved from it — no photos, nothing to tap. The guest sees only what is on the card in their hand
- * (first name, kind of card, month it expires); the desk sees whether the name matched the booking,
- * confirms it, and takes photos by hand if it wants them. "Skip" leaves the ID to the desk, for a
- * passport or a guest who would rather not have their barcode read. Without the setting, the guest
- * takes photos of the front and back.
+ * The licence step is photos of the front and back, taken by the guest and kept on the record (the
+ * private bucket) for the desk to look at and confirm. The kiosk never reads the barcode: with the
+ * hotel's `readIdBarcode` setting on, that happens only at the desk.
  *
  * Nothing already on file is ever shown — this screen faces the lobby, and anyone can reach it by
  * typing a guest's phone number.
@@ -76,8 +66,6 @@ export function KioskHotelFlow({
   onError: (message: string) => void;
 }) {
   const order = steps;
-  // Before the first view is chosen: the licence step is the barcode camera when this is on.
-  const readsBarcode = settings.readIdBarcode === true;
   const [stepIndex, setStepIndex] = useState(0);
   const [view, setView] = useState<View>(() => firstView(order[0]));
   const [vehicleDraft, setVehicleDraft] = useState<VehicleDraft>(emptyVehicleDraft);
@@ -85,15 +73,6 @@ export function KioskHotelFlow({
   const [problem, setProblem] = useState<string | null>(null);
   // What the guest has given so far. A ref, so the last step reads what the one before just set.
   const collected = useRef<{ vehicle?: Vehicle; agreed?: boolean }>({});
-  // What the camera read from the back of the licence; cleared whenever the camera starts again.
-  const barcode = useRef<LicenceRead | null>(null);
-  // Shown over the green frame the moment it reads: never the birth date, number or address.
-  const [readSummary, setReadSummary] = useState<string | null>(null);
-  const scansId = readsBarcode && steps.includes('id');
-  // The decoder is about 1 MB: fetch it now, not once the camera is up.
-  useEffect(() => {
-    if (scansId) preloadLicenceReader();
-  }, [scansId]);
 
   // ── Leaving an abandoned screen ── (as in KioskIntakeFlow: the clock must not restart on re-render)
   const onEndRef = useRef(onEnd);
@@ -111,7 +90,7 @@ export function KioskHotelFlow({
   }, []);
 
   function firstView(step: HotelStep | undefined): View {
-    if (step === 'id') return readsBarcode ? { kind: 'id_scan', attempt: 0 } : { kind: 'id_intro' };
+    if (step === 'id') return { kind: 'id_intro' };
     if (step === 'card') return { kind: 'card' };
     if (step === 'vehicle') return { kind: 'vehicle_ask' };
     return { kind: 'signature' };
@@ -155,37 +134,6 @@ export function KioskHotelFlow({
   function saveLicence(front: string, back: string | null) {
     setView({ kind: 'saving', message: 'Saving your ID…' });
     intakeService.scanId('guest', personId, { dataUrl: front }, back ? { dataUrl: back } : null, 'kiosk')
-      .then(() => advance())
-      .catch((err) => onError(getFriendlyErrorMessage(err, 'We could not save that. Please see the front desk.')));
-  }
-
-  /** The barcode camera again, from the start. */
-  function scanAgain() {
-    barcode.current = null;
-    setReadSummary(null);
-    setView((v) => ({ kind: 'id_scan', attempt: v.kind === 'id_scan' ? v.attempt + 1 : Date.now() }));
-  }
-
-  /** Looks at one camera frame for the licence's barcode; true when it read it. */
-  async function lookForBarcode(frame: ImageData): Promise<boolean> {
-    const read = await readLicenceFrame(frame);
-    if (!read) return false;
-    barcode.current = read;
-    setReadSummary(`${titleCase(read.firstName)} \u00b7 ${licenceDescription(read)} \u00b7 valid until ${monthAndYear(read.expiresOn)}`);
-    return true;
-  }
-
-  /** The camera read the barcode and showed what it read: save it, unless the licence has expired. */
-  function barcodeRead() {
-    const read = barcode.current;
-    if (!read) return;
-    if (licenceExpired(read, toLocalDateInput())) setView({ kind: 'id_expired', read });
-    else saveBarcode(read);
-  }
-
-  function saveBarcode(read: LicenceRead) {
-    setView({ kind: 'saving', message: `Got it, ${titleCase(read.firstName)} \u2014 saving your license\u2026` });
-    intakeService.saveIdFromBarcode('guest', personId, read, 'kiosk')
       .then(() => advance())
       .catch((err) => onError(getFriendlyErrorMessage(err, 'We could not save that. Please see the front desk.')));
   }
@@ -235,54 +183,6 @@ export function KioskHotelFlow({
           <Button size="lg" variant="secondary" className={cn(big, 'w-full')}
             onClick={() => onEnd({ kind: 'desk', detail: 'No ID with you? The front desk will help you check in.' })}>
             I don&rsquo;t have my ID with me
-          </Button>
-        </>
-      )}
-
-      {view.kind === 'id_scan' && (
-        <>
-          <div className="text-center">
-            <h1 className="text-3xl font-bold tracking-tight">{first}, hold the back of your driver&rsquo;s license up to the camera</h1>
-            <p className="mt-2 text-lg text-muted-foreground">
-              Or your state ID card. Keep the barcode inside the frame &mdash; it is read by itself, no need to touch anything.
-            </p>
-          </div>
-          <CardCamera
-            key={`id-scan-${view.attempt}`}
-            large
-            facing="user"
-            manualCapture={false}
-            onFrame={lookForBarcode}
-            hint="Looking for the barcode… Hold the card flat and still, a little closer if it is not read."
-            foundLabel="Barcode read"
-            foundDetail={readSummary}
-            foundPauseMs={1400}
-            onCapture={barcodeRead}
-            cancelLabel="Skip — I'll show my ID at the front desk"
-            // A passport, or a guest who would rather not have the barcode read: the desk checks the ID.
-            onCancel={() => advance()}
-          />
-          <Button size="lg" variant="secondary" className={cn(big, 'w-full')}
-            onClick={() => onEnd({ kind: 'desk', detail: 'No ID with you? The front desk will help you check in.' })}>
-            I don&rsquo;t have my ID with me
-          </Button>
-        </>
-      )}
-
-      {view.kind === 'id_expired' && (
-        <>
-          <AlertTriangle className="h-14 w-14 text-amber-600" aria-hidden="true" />
-          <div className="text-center">
-            <h1 className="text-4xl font-bold tracking-tight">This license has expired</h1>
-            <p className="mt-3 text-xl text-muted-foreground">
-              Please show a valid photo ID at the front desk. You can scan a different license now, or carry on and the desk will help.
-            </p>
-          </div>
-          <Button size="lg" className={cn(big, 'w-full')} onClick={scanAgain}>
-            <IdCard className="mr-3 h-6 w-6" /> Scan a different license
-          </Button>
-          <Button size="lg" variant="secondary" className={cn(big, 'w-full')} onClick={() => saveBarcode(view.read)}>
-            Carry on
           </Button>
         </>
       )}

@@ -18,7 +18,7 @@ const ROWS: { key: Key; label: string; detail: string }[] = [
   {
     key: 'readIdBarcode',
     label: "Read the barcode on driver's licenses",
-    detail: "The kiosk (and the desk, when adding an ID) reads the barcode on the back of a US driver's license or state ID and checks the name and birth date against the record, so staff confirm with one click instead of typing. Only the ID type, expiry, last 4 and state are kept. Patients can ask for a check by hand instead. Some states limit barcode reading: check yours.",
+    detail: "At the desk only (the kiosk always takes photos of the ID, which staff see on the record): scanning or adding an ID reads the barcode on the back of a US driver's license or state ID and checks the name and birth date against the record, so staff confirm with one click instead of typing. Only the ID type, expiry, last 4 and state are kept. Patients can ask for a check by hand instead. Some states limit barcode reading: check yours.",
   },
   {
     key: 'fillFromIdBarcode',

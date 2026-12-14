@@ -97,6 +97,9 @@ export function GuestCheckinCard({ entity, personId, personName }: { entity: Per
   const readsBarcode = settings.readIdBarcode === true;
   // The licence on file is what its barcode said; nobody has taken photos of it.
   const barcodeOnly = id.status !== 'missing' && !id.documents.length && !!id.read;
+  // Photos added at the desk keep the barcode's read, unless that card has expired: then they are a new
+  // ID (the API does the same), and the kiosk's photos always are.
+  const addsPhotos = barcodeOnly && id.status !== 'expired';
   const confirmable = id.status === 'pending' && !!id.read && readMatches(id.read);
 
   return (
@@ -158,7 +161,7 @@ export function GuestCheckinCard({ entity, personId, personName }: { entity: Per
             <Button size="sm" variant={!readsBarcode && (id.status === 'missing' || id.status === 'expired') ? 'default' : 'outline'}
               onClick={() => setDialog('scanId')}>
               <Camera className="mr-2 h-4 w-4" />
-              {id.documents.length ? 'Replace ID photos' : barcodeOnly ? 'Add photos' : readsBarcode ? 'Add with photos' : 'Add ID'}
+              {id.documents.length ? 'Replace ID photos' : addsPhotos ? 'Add photos' : readsBarcode ? 'Add with photos' : 'Add ID'}
             </Button>
             {id.status === 'verified' && (
               <Button size="sm" variant="ghost" onClick={() => setDialog('verifyId')}>Edit details</Button>
@@ -224,8 +227,8 @@ export function GuestCheckinCard({ entity, personId, personName }: { entity: Per
       <CardScanDialog
         open={dialog === 'scanId'}
         onOpenChange={(v) => !v && close()}
-        title={barcodeOnly ? 'Add license photos' : "Add driver's license or photo ID"}
-        description={barcodeOnly
+        title={addsPhotos ? 'Add license photos' : "Add driver's license or photo ID"}
+        description={addsPhotos
           ? 'Photos of the license whose barcode was read. What the barcode said is kept. Front required; add the back if you like.'
           : "A driver's license, passport or other government photo ID. Front required; add the back if it has details on it. A new ID replaces the one on file."}
         submitLabel="Save ID"
