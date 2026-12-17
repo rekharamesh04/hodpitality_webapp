@@ -1,7 +1,9 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
-import { STORAGE_KEYS, API_ENDPOINTS } from '@/constants';
+import { API_ENDPOINTS } from '@/constants';
 import { getJwtExpiryMs } from './jwt';
-import { useAuthStore } from '@/store/auth-store';
+import { takeLegacySession, useAuthStore } from '@/store/auth-store';
+import { API_KEY, BASE_URL } from '@/lib/api-base';
+import { SIGNED_OUT_PATH, endSession, establishSession, refreshSession } from '@/lib/session-client';
 import { SCOPE_PARAM_NAMES, scopeQueryParams, usePlatformScopeStore } from '@/store/platform-scope-store';
 import { debugLog } from '@/utils/debugLog';
 import { DEV_BYPASS_ENABLED } from '@/lib/dev-session';
@@ -33,13 +35,8 @@ declare module 'axios' {
   }
 }
 
-// Configure per environment via .env.local. The fallback is the production API, which has run in
-// AWS US East (Ohio) since 2026-11-24. The old Mumbai (ap-south-1) copy only answers "moved".
-export const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://9zid3fs6h0.execute-api.us-east-2.amazonaws.com/dev';
-// No hard-coded fallback: anything NEXT_PUBLIC_* ships inside the browser bundle, so it is not a
-// secret. Users are identified by their Cognito token. The header is only sent when this env var
-// is set (e.g. if API Gateway is configured to require an API key).
-const API_KEY = process.env.NEXT_PUBLIC_LAMBDA_API_KEY || '';
+// Where the API lives (and the optional API key): lib/api-base.ts, shared with the session routes.
+export { BASE_URL };
 
 /** Normalise any Lambda response into a plain array regardless of wrapping shape. */
 export function unwrapList<T>(raw: unknown): T[] {
@@ -110,8 +107,16 @@ function scheduleProactiveRefresh(token: string) {
 /** Where the login page finds why the last session ended, when the app ended it. */
 export const SIGN_OUT_REASON_KEY = 'entryflow_sign_out_reason';
 
-/** Clears the session everywhere (store + storage + cookie) and sends the user to /login. Idempotent — safe to call even if already logged out or already on /login. */
-function performLogout() {
+/**
+ * Ends the session everywhere and sends the user to /login. Idempotent — safe to call even if
+ * already logged out or already on /login.
+ *
+ * The session cookies are HttpOnly, so this page cannot delete them itself. endSession() asks
+ * the server to revoke and clear them (keepalive, so it survives the navigation), and the
+ * signed-out login URL makes middleware clear them too, in case that request never arrives.
+ * Without both, middleware would see the cookie and send the user straight back to the portal.
+ */
+export function performLogout() {
   if (typeof window === 'undefined') return;
   // The dev bypass holds a session no backend will ever accept, so every
   // authenticated call 401s. Tearing the session down on that would bounce the
@@ -121,9 +126,10 @@ function performLogout() {
   cancelScheduledRefresh();
   cancelLocationRenewal();
   clearLocationPass();
+  void endSession(useAuthStore.getState().token);
   useAuthStore.getState().logout();
   if (window.location.pathname !== '/login') {
-    window.location.href = '/login';
+    window.location.href = SIGNED_OUT_PATH;
   }
 }
 
@@ -140,43 +146,59 @@ function getRefreshedAccessToken(): Promise<string> {
   return refreshPromise;
 }
 
-async function performTokenRefresh(): Promise<string> {
-  // Read straight from localStorage rather than the zustand store: requests (and their 401s)
-  // can fire before the store's persist middleware finishes its async rehydration on a fresh
-  // page load, and the store would look logged-out at that instant even though a perfectly
-  // valid refresh token is already sitting in storage. localStorage has no such race.
-  const refreshToken = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.REFRESH_TOKEN) : null;
-  if (!refreshToken) {
-    // No refresh session to fall back on — this IS a genuine "you're logged out" state.
-    performLogout();
-    throw new Error('No refresh token available');
+/**
+ * A session an older version of the portal kept in localStorage is moved into the HttpOnly
+ * cookie once, before the first refresh, so deploying this version signs nobody out.
+ */
+let legacyMove: Promise<void> | null = null;
+
+function moveLegacySession(): Promise<void> {
+  if (!legacyMove) {
+    const legacy = takeLegacySession();
+    legacyMove = legacy
+      ? establishSession(legacy.token, legacy.refreshToken).catch(() => {
+          // Could not move it: the refresh below finds no cookie and signs out, as any ended session does.
+        })
+      : Promise.resolve();
   }
+  return legacyMove;
+}
 
+async function performTokenRefresh(): Promise<string> {
+  // The refresh token is in an HttpOnly cookie this page cannot read; /api/auth/refresh uses it.
+  // With no token in memory this page is restoring its session (a reload, a new tab): the ID token
+  // still in the cookie will do. With one, it is renewing ahead of expiry or after the API refused
+  // it, so it needs a new one from Cognito.
+  const restoring = !useAuthStore.getState().token;
+  await moveLegacySession();
+  const result = await refreshSession({ reuse: restoring });
+  if (result.ok) {
+    useAuthStore.getState().setTokens({ token: result.token });
+    scheduleProactiveRefresh(result.token);
+    return result.token;
+  }
+  // Only tear down the session for an unambiguous auth rejection. A network blip or a
+  // flaky 5xx from the refresh call shouldn't log the user out — the next request (or the
+  // next proactive tick) will simply try again with the still-current refresh cookie.
+  if (result.status === 401 || result.status === 403) {
+    performLogout();
+  }
+  throw new Error(result.error || `Session refresh failed (${result.status})`);
+}
+
+/**
+ * The bearer for an API call. After a page reload the ID token is not in memory yet: a signed-in
+ * user's request waits for it to be restored from the refresh cookie rather than going out
+ * without one. Null means there is no session (or it could not be restored this time).
+ */
+async function currentToken(): Promise<string | null> {
+  const { token, isAuthenticated } = useAuthStore.getState();
+  if (token) return token;
+  if (!isAuthenticated || DEV_BYPASS_ENABLED) return null;
   try {
-    const { data } = await api.post<{ token: string; refreshToken?: string; accessToken?: string }>(
-      API_ENDPOINTS.AUTH.REFRESH,
-      { refreshToken },
-      { _isAuthRefreshCall: true }
-    );
-    if (!data?.token) throw new Error('Refresh response did not include a new token');
-
-    useAuthStore.getState().setTokens({
-      token: data.token,
-      refreshToken: data.refreshToken,
-      accessToken: data.accessToken,
-    });
-    scheduleProactiveRefresh(data.token);
-    return data.token;
-  } catch (err) {
-    const axErr = err as AxiosError;
-    const status = axErr.response?.status;
-    // Only tear down the session for an unambiguous auth rejection. A network blip or a
-    // flaky 5xx from the refresh call shouldn't log the user out — the next request (or the
-    // next proactive tick) will simply try again with the still-current refresh token.
-    if (status === 401 || status === 403) {
-      performLogout();
-    }
-    throw err;
+    return await getRefreshedAccessToken();
+  } catch {
+    return null;
   }
 }
 
@@ -227,7 +249,7 @@ function scheduleLocationRenewal() {
   if (wait == null) return;
   locationTimer = setTimeout(async () => {
     locationTimer = null;
-    if (!readLocationPass() || !localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)) return;
+    if (!readLocationPass() || !useAuthStore.getState().isAuthenticated) return;
     const result = await runLocationCheck();
     if (isDefiniteRefusal(result)) {
       // They have left the clinic. Say so now rather than leave a page where nothing loads.
@@ -252,11 +274,16 @@ export function initSessionRefresh(): () => void {
     if (token) scheduleProactiveRefresh(token);
     else cancelScheduledRefresh();
   };
-  // Read from localStorage rather than the (possibly not-yet-rehydrated) store — same reasoning
-  // as performTokenRefresh() above.
-  apply(localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN));
+  const { token, isAuthenticated } = useAuthStore.getState();
+  if (token) {
+    apply(token);
+  } else if (isAuthenticated && !DEV_BYPASS_ENABLED) {
+    // A reload: the ID token was in memory only. Restore it from the refresh cookie now, so the
+    // first page requests find it ready (they also wait for it: see currentToken()).
+    getRefreshedAccessToken().catch(() => {});
+  }
   // A page reload (or a new tab) keeps renewing a location pass that is still in use.
-  if (localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)) scheduleLocationRenewal();
+  if (isAuthenticated) scheduleLocationRenewal();
   return useAuthStore.subscribe((state, prevState) => {
     if (state.token !== prevState.token) apply(state.token);
   });
@@ -265,11 +292,14 @@ export function initSessionRefresh(): () => void {
 // ─── Request interceptor ────────────────────────────────────────────────────
 
 api.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
+  async (config: InternalAxiosRequestConfig) => {
     if (typeof window !== 'undefined') {
-      // PUT /settings/password requires the Cognito Access Token, not the ID Token
-      const key = (config as any).useAccessToken ? STORAGE_KEYS.ACCESS_TOKEN : STORAGE_KEYS.AUTH_TOKEN;
-      const token = localStorage.getItem(key);
+      // Every call carries the in-memory ID token.
+      const requestUrl = config.url ?? '';
+      const isPublicAuthRoute = UNAUTHENTICATED_PATHS.some((path) => requestUrl.includes(path));
+      // (A public route still carries a token already in memory, as it always has; it just never
+      // waits for one.)
+      const token = isPublicAuthRoute ? useAuthStore.getState().token : await currentToken();
       if (token && config.headers) {
         config.headers.Authorization = `Bearer ${token}`;
       }

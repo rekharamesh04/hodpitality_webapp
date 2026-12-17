@@ -14,6 +14,7 @@ import { isKioskActive } from '@/lib/kiosk-lock';
 import { useActingTenant } from '@/store/platform-scope-store';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
+import { SIGNED_OUT_PATH } from '@/lib/session-client';
 
 export default function DashboardLayout({
   children,
@@ -31,7 +32,8 @@ export default function DashboardLayout({
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      router.push('/login');
+      // The signed-out login URL also clears any session cookie left behind (middleware.ts).
+      router.push(SIGNED_OUT_PATH);
     } else if (kioskLocked) {
       router.replace('/kiosk');
     }

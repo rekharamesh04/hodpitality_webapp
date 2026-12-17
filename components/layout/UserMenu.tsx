@@ -14,6 +14,7 @@ import { useAuthStore } from '@/store';
 import { cn, getInitials } from '@/lib/utils';
 import { authService } from '@/services/auth.service';
 import { clearKioskPin } from '@/lib/kiosk-lock';
+import { SIGNED_OUT_PATH } from '@/lib/session-client';
 
 /**
  * The signed-in person: profile, settings, light/dark, sign out.
@@ -38,7 +39,7 @@ export function UserMenu({ variant }: { variant: 'sidebar' | 'compact' }) {
     clearKioskPin();
     logout();
     qc.clear();
-    router.push('/login');
+    router.push(SIGNED_OUT_PATH);
   };
 
   const avatar = (

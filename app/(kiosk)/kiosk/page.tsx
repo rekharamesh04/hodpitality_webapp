@@ -32,6 +32,7 @@ import { assignTokens, opdStageOf } from '@/constants/opd';
 import { urgentLabel, type IntakeStep, type QuestionnaireAnswers } from '@/constants/intake';
 import { cn, formatCurrency, getFriendlyErrorMessage, toLocalDateInput } from '@/lib/utils';
 import type { Appointment } from '@/types';
+import { SIGNED_OUT_PATH } from '@/lib/session-client';
 
 /**
  * The reception kiosk: an iPad at the entrance that checks people in, and out.
@@ -409,7 +410,7 @@ export default function KioskPage() {
     await authService.logout().catch(() => {});
     logout();
     qc.clear();
-    router.push('/login');
+    router.push(SIGNED_OUT_PATH);
   }
 
   // A super admin or reseller must open the hospital first: a kiosk serves one front door.

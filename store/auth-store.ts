@@ -4,6 +4,19 @@ import type { User } from '@/types';
 import { STORAGE_KEYS } from '@/constants';
 import { clearLocationPass } from '@/lib/location-pass';
 
+/**
+ * WHERE THE TOKENS LIVE
+ * ---------------------
+ * - The ID token (the API's bearer): in this store's memory only. Never written to
+ *   localStorage, so a script that runs later cannot lift it from storage; after a reload it is
+ *   minted again from the refresh cookie (lib/axios.ts → /api/auth/refresh).
+ * - The refresh token: never here. It goes straight from the login response to an HttpOnly
+ *   cookie (lib/session-client.ts → /api/auth/session) that page scripts cannot read.
+ *
+ * Only `user` and `isAuthenticated` are persisted, so the portal knows after a reload whom to
+ * show and that a session is worth restoring.
+ */
+
 /** Tokens minted client-side before real auth existed. None of them is a Cognito session, so any request made with one would be answered by fake data rather than the API. */
 function isLocalBypassToken(token: string | null | undefined): boolean {
   return !!token && (
@@ -13,57 +26,76 @@ function isLocalBypassToken(token: string | null | undefined): boolean {
   );
 }
 
-if (typeof window !== 'undefined') {
-  const legacyToken = localStorage.getItem('auth_token');
-  if (isLocalBypassToken(legacyToken)) {
-    localStorage.removeItem('auth_token');
+/** A session saved by an older version of the portal, in localStorage, still to be moved into the cookie. */
+export interface LegacySession {
+  token: string;
+  refreshToken: string;
+}
+
+let legacySession: LegacySession | null = null;
+
+/**
+ * Before the store loads, take any tokens an older version left in localStorage and remove them
+ * there. They are handed to the session cookie once (lib/axios.ts), so nobody signed in when
+ * this version is deployed is signed out by it.
+ */
+function captureLegacyTokens() {
+  if (typeof window === 'undefined') return;
+  try {
+    let token = localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) || '';
+    let refreshToken = localStorage.getItem(STORAGE_KEYS.REFRESH_TOKEN) || '';
+    const persisted = JSON.parse(localStorage.getItem(STORAGE_KEYS.USER) || 'null') as
+      { state?: { token?: unknown; refreshToken?: unknown } } | null;
+    if (!token && typeof persisted?.state?.token === 'string') token = persisted.state.token;
+    if (!refreshToken && typeof persisted?.state?.refreshToken === 'string') refreshToken = persisted.state.refreshToken;
+
     localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
-    document.cookie = 'auth_token=; path=/; max-age=0';
+    localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN);
+    localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
+    localStorage.removeItem('auth_token');
+
+    if (isLocalBypassToken(token)) {
+      document.cookie = 'auth_token=; path=/; max-age=0';
+      return;
+    }
+    if (refreshToken) legacySession = { token, refreshToken };
+  } catch {
+    // Storage unavailable or unreadable: nothing to move.
   }
 }
 
-/** Tokens returned alongside a login/refresh response. `token` is required; the rest are optional because not every auth path returns them. */
+/** The legacy session, once. Later calls get null. */
+export function takeLegacySession(): LegacySession | null {
+  const session = legacySession;
+  legacySession = null;
+  return session;
+}
+
+captureLegacyTokens();
+
+/** Tokens returned alongside a login/refresh response. Only `token` is kept, in memory; see above. */
 interface TokenSet {
   token: string;
+  /** Accepted for compatibility and ignored: the refresh token belongs in the HttpOnly cookie. */
   refreshToken?: string;
+  /** Accepted for compatibility and ignored: the API never returns one. */
   accessToken?: string;
 }
 
 interface AuthState {
   user: User | null;
+  /** The Cognito ID token, the API's bearer. In memory only. */
   token: string | null;
-  /** Long-lived Cognito refresh token — used by lib/axios.ts to silently obtain a new access token when the current one expires. */
-  refreshToken: string | null;
-  /** Cognito Access Token — distinct from `token` (the ID Token used as the API Authorization bearer); only needed for the password-change endpoint. */
-  accessToken: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   setUser: (user: User | null) => void;
-  /** Called by the axios refresh flow after obtaining a new token set — does NOT touch `user`. */
+  /** Called by the refresh flow with a new token — does NOT touch `user`. */
   setTokens: (tokens: TokenSet) => void;
+  /** Call only after lib/session-client.ts establishSession() has kept the refresh token. */
   login: (user: User, tokens: TokenSet) => void;
+  /** Local half of signing out. The cookies are cleared by endSession() or by /login?signedOut=1. */
   logout: () => void;
   setLoading: (loading: boolean) => void;
-}
-
-function persistTokens({ token, refreshToken, accessToken }: TokenSet) {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, token);
-  // Secure: the cookie is only ever sent over HTTPS (localhost development stays on http).
-  const secure = window.location.protocol === 'https:' ? '; Secure' : '';
-  document.cookie = `auth_token=${token}; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Lax${secure}`;
-  if (refreshToken) localStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, refreshToken);
-  if (accessToken) localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, accessToken);
-}
-
-function clearPersistedTokens() {
-  if (typeof window === 'undefined') return;
-  localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
-  localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN);
-  localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
-  // A location pass belongs to the person who earned it; the next person signs in from scratch.
-  clearLocationPass();
-  document.cookie = 'auth_token=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT;';
 }
 
 export const useAuthStore = create<AuthState>()(
@@ -71,8 +103,6 @@ export const useAuthStore = create<AuthState>()(
     (set) => ({
       user: null,
       token: null,
-      refreshToken: null,
-      accessToken: null,
       isAuthenticated: false,
       isLoading: true,
 
@@ -82,34 +112,22 @@ export const useAuthStore = create<AuthState>()(
           isAuthenticated: !!user,
         }),
 
-      setTokens: (tokens) => {
-        persistTokens(tokens);
-        set({
-          token: tokens.token,
-          ...(tokens.refreshToken !== undefined ? { refreshToken: tokens.refreshToken } : {}),
-          ...(tokens.accessToken !== undefined ? { accessToken: tokens.accessToken } : {}),
-        });
-      },
+      setTokens: (tokens) => set({ token: tokens.token }),
 
-      login: (user, tokens) => {
-        persistTokens(tokens);
-        return set({
+      login: (user, tokens) =>
+        set({
           user,
           token: tokens.token,
-          refreshToken: tokens.refreshToken ?? null,
-          accessToken: tokens.accessToken ?? null,
           isAuthenticated: true,
           isLoading: false,
-        });
-      },
+        }),
 
       logout: () => {
-        clearPersistedTokens();
+        // A location pass belongs to the person who earned it; the next person signs in from scratch.
+        clearLocationPass();
         set({
           user: null,
           token: null,
-          refreshToken: null,
-          accessToken: null,
           isAuthenticated: false,
         });
       },
@@ -119,25 +137,18 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: STORAGE_KEYS.USER,
+      // 1: tokens are no longer persisted. Older saved states are rewritten without them.
+      version: 1,
+      migrate: (persisted) => {
+        const state = (persisted ?? {}) as Partial<AuthState>;
+        return { user: state.user ?? null, isAuthenticated: !!state.isAuthenticated } as AuthState;
+      },
       partialize: (state) => ({
         user: state.user,
-        token: state.token,
-        refreshToken: state.refreshToken,
-        accessToken: state.accessToken,
         isAuthenticated: state.isAuthenticated,
       }),
-      // Re-sync token to localStorage after zustand rehydrates from persist storage
       onRehydrateStorage: () => (state) => {
         state?.setLoading(false);
-        if (!state) return;
-        // If a stale bypass token survived in the persist store, force a clean logout
-        if (isLocalBypassToken(state.token)) {
-          state.logout();
-          return;
-        }
-        if (state.token && typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, state.token);
-        }
       },
     }
   )

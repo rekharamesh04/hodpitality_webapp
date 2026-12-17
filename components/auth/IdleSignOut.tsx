@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { useAuthStore } from '@/store';
-import { SIGN_OUT_REASON_KEY } from '@/lib/axios';
+import { SIGN_OUT_REASON_KEY, performLogout } from '@/lib/axios';
 import { IDLE_SIGN_OUT_REASON, KIOSK_ACTIVE_KEY, LAST_ACTIVITY_KEY, idleSignOutApplies, isIdle } from '@/lib/idle';
 
 const ACTIVITY_EVENTS = ['mousedown', 'mousemove', 'keydown', 'touchstart', 'scroll', 'wheel'] as const;
@@ -18,7 +18,6 @@ function read(key: string): string | null {
 export function IdleSignOut() {
   const pathname = usePathname() || '/';
   const signedIn = useAuthStore((s) => !!s.token);
-  const logout = useAuthStore((s) => s.logout);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -37,8 +36,8 @@ export function IdleSignOut() {
         sessionStorage.setItem(SIGN_OUT_REASON_KEY, IDLE_SIGN_OUT_REASON);
         localStorage.removeItem(LAST_ACTIVITY_KEY);
       } catch { /* storage unavailable */ }
-      logout();
-      window.location.href = '/login';
+      // Revokes the session and clears its HttpOnly cookies, then goes to the login page.
+      performLogout();
     };
     // A tab opened after a long gap (laptop closed overnight) is checked before anything else.
     check();
@@ -52,7 +51,7 @@ export function IdleSignOut() {
       document.removeEventListener('visibilitychange', onVisible);
       window.clearInterval(timer);
     };
-  }, [signedIn, pathname, logout]);
+  }, [signedIn, pathname]);
 
   return null;
 }

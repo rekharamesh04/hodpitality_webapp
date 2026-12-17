@@ -1,5 +1,7 @@
 import api from '@/lib/axios';
-import { API_ENDPOINTS, STORAGE_KEYS } from '@/constants';
+import { API_ENDPOINTS } from '@/constants';
+import { useAuthStore } from '@/store/auth-store';
+import { endSession, refreshSession } from '@/lib/session-client';
 import type { LoginCredentials, AuthResponse as LoginResponse, User } from '@/types';
 import { emailFromIdToken, rememberedBrowserFor } from '@/lib/remembered-browser';
 
@@ -21,9 +23,9 @@ export type Reauth =
   | { currentPassword: string }
   | { ssoProvider: 'google' | 'microsoft'; ssoToken: string };
 
-// NOTE: token persistence (localStorage + the `auth_token` cookie the Next.js middleware
-// reads) lives entirely in store/auth-store.ts now — these methods only talk to the API and
-// hand back the raw response. Callers persist a session via useAuthStore().login()/setTokens().
+// NOTE: these methods only talk to the API and hand back the raw response. A caller keeps a new
+// session with lib/session-client.ts establishSession() (refresh token → HttpOnly cookie) and
+// then useAuthStore().login() (ID token → memory). See store/auth-store.ts.
 
 export const authService = {
   /**
@@ -114,28 +116,23 @@ export const authService = {
   },
 
   /**
-   * Exchange a refresh token for a new access (ID) token — and, if the backend rotates
-   * refresh tokens, a new refresh token too. Used by lib/axios.ts's response interceptor;
-   * exposed here as well for any direct/manual callers.
+   * A new ID token from the refresh token in the HttpOnly session cookie (via the same-site
+   * /api/auth/refresh route). lib/axios.ts does this on its own; this is for manual callers.
    */
-  async refresh(refreshToken: string): Promise<{ token: string; refreshToken?: string; accessToken?: string }> {
-    const { data } = await api.post<{ token: string; refreshToken?: string; accessToken?: string }>(
-      API_ENDPOINTS.AUTH.REFRESH,
-      { refreshToken }
-    );
-    return data;
+  async refresh(): Promise<{ token: string }> {
+    const result = await refreshSession();
+    if (!result.ok) throw new Error(result.error || `Session refresh failed (${result.status})`);
+    return { token: result.token };
   },
 
   /**
-   * Ends the session server-side. The refresh token is what the backend revokes; this used to send
-   * nothing, so a refresh token copied out of the browser kept minting sessions after sign-out.
-   * Call it before the store's logout(), which clears the token from storage.
+   * Ends the session server-side: the refresh token is revoked and both session cookies are
+   * cleared (via /api/auth/logout, which can read the HttpOnly cookie). Await it before the
+   * store's logout() and before navigating, or middleware would still see the session cookie.
+   * Never throws.
    */
   async logout(): Promise<void> {
-    const refreshToken = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.REFRESH_TOKEN) : null;
-    try {
-      await api.post(API_ENDPOINTS.AUTH.LOGOUT, refreshToken ? { refreshToken } : {});
-    } catch { /* ignore — we're logging out either way */ }
+    await endSession(useAuthStore.getState().token);
   },
 
   async getMe(): Promise<User> {

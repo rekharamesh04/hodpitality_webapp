@@ -19,8 +19,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Compiled out of a production bundle — see lib/dev-session.ts.
   useEffect(() => {
-    const redirectTo = installDevSession(pathname);
-    if (redirectTo) router.replace(redirectTo);
+    let cancelled = false;
+    void installDevSession(pathname).then((redirectTo) => {
+      if (redirectTo && !cancelled) router.replace(redirectTo);
+    });
+    return () => { cancelled = true; };
   }, [pathname, router]);
 
   useEffect(() => {

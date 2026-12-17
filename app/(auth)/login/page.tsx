@@ -25,6 +25,7 @@ import { popup } from '@/lib/popup';
 import type { AuthResponse } from '@/types';
 import { passwordProblem } from '@/lib/password-rules';
 import { emailFromIdToken, forgetRememberedBrowser, saveRememberedBrowser } from '@/lib/remembered-browser';
+import { establishSession } from '@/lib/session-client';
 
 const loginSchema = z.object({
   email: z.string().email('Invalid email address'),
@@ -101,7 +102,7 @@ export default function LoginPage() {
   }, []);
 
   /** A login response is a session, or a step still to take. */
-  function handleAuthResult(result: AuthResponse, email: string) {
+  async function handleAuthResult(result: AuthResponse, email: string) {
     // Keep, or drop, this browser's remembered status for the person signing in.
     const who = (result.user?.email || result.email || email || '').toLowerCase();
     if (result.forgetDevice) forgetRememberedBrowser(who);
@@ -131,14 +132,14 @@ export default function LoginPage() {
       popup.error('Login failed: no session token received.');
       return;
     }
-    completeLogin(result);
+    await completeLogin(result);
   }
 
   const onLoginSubmit = async (data: LoginFormData) => {
     setIsLoading(true);
     setSignOutReason(null);
     try {
-      handleAuthResult(await authService.login(data), data.email);
+      await handleAuthResult(await authService.login(data), data.email);
     } catch (err: any) {
       const status = err?.response?.status;
       const backendMsg = err?.backendMessage ?? err?.response?.data?.error ?? err?.response?.data?.message;
@@ -175,7 +176,7 @@ export default function LoginPage() {
         newPassword: data.newPassword,
       });
       // Setting a first password can itself be followed by a code request.
-      handleAuthResult(result, challenge.email);
+      await handleAuthResult(result, challenge.email);
     } catch (err: any) {
       const msg = err?.response?.data?.error ?? err?.response?.data?.message ?? err?.message ?? 'Unknown error';
       popup.error(`Failed to set password: ${msg}`);
@@ -194,7 +195,7 @@ export default function LoginPage() {
         code: data.code,
         rememberDevice: rememberBrowser,
       });
-      handleAuthResult(result, challenge.email);
+      await handleAuthResult(result, challenge.email);
     } catch (err: any) {
       const msg = err?.backendMessage ?? err?.response?.data?.error;
       if (err?.response?.status === 401 && /expired/i.test(String(msg ?? ''))) {
@@ -212,7 +213,7 @@ export default function LoginPage() {
     setIsLoading(true);
     setSignOutReason(null);
     try {
-      handleAuthResult(await authService.loginWithGoogle(idToken), '');
+      await handleAuthResult(await authService.loginWithGoogle(idToken), '');
     } catch (err: any) {
       const status = err?.response?.status;
       const body = err?.response?.data;
@@ -252,7 +253,7 @@ export default function LoginPage() {
       // Same as any sign-in from here: the authenticator code is asked for when it is on.
       const result = await authService.loginWithGoogle(challenge.idToken, data.password);
       if (!result.ChallengeName) popup.success('Google sign-in added to your account.');
-      handleAuthResult(result, challenge.email);
+      await handleAuthResult(result, challenge.email);
     } catch (err: any) {
       const status = err?.response?.status;
       const msg = err?.backendMessage ?? err?.response?.data?.error;
@@ -269,7 +270,7 @@ export default function LoginPage() {
     }
   };
 
-  function completeLogin(result: AuthResponse) {
+  async function completeLogin(result: AuthResponse) {
     // Only the official staff roles (constants/roles.ts) get in. The backend 403s every other
     // role (patient, a blank role, or an old value like "manager"), so letting the session
     // through would land them on a dashboard where nothing loads.
@@ -289,7 +290,17 @@ export default function LoginPage() {
       createdAt: result.user.createdAt ?? new Date().toISOString(),
       updatedAt: result.user.updatedAt ?? new Date().toISOString(),
     };
-    login(user, { token: result.token, refreshToken: result.refreshToken, accessToken: result.accessToken });
+    // The refresh token goes into an HttpOnly cookie page scripts cannot read, and is not kept
+    // here. Wait for it: the portal's pages need that session, and navigating away now would
+    // cancel the request.
+    try {
+      await establishSession(result.token, result.refreshToken);
+    } catch {
+      setChallenge(null);
+      popup.error('Signed in, but this browser could not start the session. Please try again.');
+      return;
+    }
+    login(user, { token: result.token });
     popup.success('Login successful!');
     window.location.href = '/dashboard';
   }

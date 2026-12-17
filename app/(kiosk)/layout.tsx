@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Loading } from '@/components/common/Loading';
 import { useAuthStore } from '@/store';
 import { useSyncIdentity } from '@/hooks';
+import { SIGNED_OUT_PATH } from '@/lib/session-client';
 
 /**
  * Full-screen pages for a device the public uses — the reception kiosk.
@@ -19,7 +20,8 @@ export default function KioskLayout({ children }: { children: React.ReactNode })
   useSyncIdentity();
 
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) router.push('/login');
+    // The signed-out login URL also clears any session cookie left behind (middleware.ts).
+    if (!isLoading && !isAuthenticated) router.push(SIGNED_OUT_PATH);
   }, [isAuthenticated, isLoading, router]);
 
   if (isLoading) return <Loading />;

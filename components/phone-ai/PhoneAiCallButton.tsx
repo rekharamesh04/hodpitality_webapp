@@ -14,7 +14,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Loader2, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import api from '@/lib/axios';
-import { QUERY_KEYS, STORAGE_KEYS } from '@/constants';
+import { QUERY_KEYS } from '@/constants';
+import { useAuthStore } from '@/store/auth-store';
 import { useActingTenant } from '@/store/platform-scope-store';
 import { PHONE_AI_CALL_URL, callClock, phoneAiCallAvailable } from '@/lib/phone-ai';
 
@@ -88,7 +89,7 @@ export function PhoneAiCallButton() {
 
       // A cheap signed-in request first, so an expired token is refreshed before we send it on.
       await api.get('/auth/me');
-      const token = localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
+      const token = useAuthStore.getState().token;
       const res = await fetch(PHONE_AI_CALL_URL, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `Could not start the call (${res.status}).`);

@@ -61,13 +61,10 @@ export const API_ENDPOINTS = {
     RESET_PASSWORD: '/auth/reset-password',
     RESPOND_CHALLENGE: '/auth/respond-challenge',
     /**
-     * NOT YET CONFIRMED against the backend — this app's API Gateway requires an
-     * `Authorization` header on every non-public route (including truly nonexistent
-     * ones), so an unauthenticated probe can't distinguish "route exists" from
-     * "route missing"; a real Cognito-backed refresh call needs a valid refresh
-     * token we don't have in this environment. `/auth/refresh` is the conventional
-     * path matching this API's existing `/auth/*` naming — verify (or correct) it
-     * with the backend team before relying on it in production. See lib/axios.ts.
+     * The API's refresh route (public; body { refreshToken }). The browser never calls it:
+     * the refresh token is in an HttpOnly cookie, so the same-site route
+     * app/api/auth/refresh calls it from the server. Kept here so lib/axios.ts treats it as
+     * a session route rather than a sign-in route.
      */
     REFRESH: '/auth/refresh',
     /** Answers the authenticator-app code a login asked for. Runs before there is a session. */

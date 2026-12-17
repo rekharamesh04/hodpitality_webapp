@@ -5,9 +5,11 @@ import { QueryProvider } from './query-provider';
 import { PopupHost } from '@/components/ui/popup';
 import { MotionConfig } from 'framer-motion';
 
-export function Providers({ children }: { children: React.ReactNode }) {
+/** `nonce`: this response's CSP script nonce, for the theme script next-themes writes inline. */
+export function Providers({ children, nonce }: { children: React.ReactNode; nonce?: string }) {
   return (
     <ThemeProvider
+      nonce={nonce}
       attribute="class"
       defaultTheme="light"
       enableSystem

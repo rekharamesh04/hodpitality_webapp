@@ -28,9 +28,9 @@
  * signatures, so any request made with it is answered 401. That is the point —
  * this grants a local UI session and no access to anything.
  */
-import { STORAGE_KEYS } from '@/constants';
 import { isIndustrySlug, type IndustrySlug } from '@/constants/industry';
 import { useAuthStore } from '@/store/auth-store';
+import { establishSession } from '@/lib/session-client';
 import type { User } from '@/types';
 
 export const DEV_BYPASS_ENABLED =
@@ -139,12 +139,12 @@ function makeDevToken(industry: IndustrySlug): string {
  * never replaced: someone who can log in properly should keep their own
  * identity even with the flag left on.
  */
-export function installDevSession(pathname: string): string | null {
+export async function installDevSession(pathname: string): Promise<string | null> {
   if (!DEV_BYPASS_ENABLED || typeof window === 'undefined') return null;
 
-  const existing = localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
-  const alreadyAuthenticated = useAuthStore.getState().isAuthenticated;
-  if (existing && alreadyAuthenticated) return null;
+  // A signed-in user (a real session, or this one) is left alone. After a reload the token is
+  // restored from the session cookie, so being authenticated is the test, not holding a token.
+  if (useAuthStore.getState().isAuthenticated) return null;
 
   // eslint-disable-next-line no-console
   console.warn(
@@ -154,7 +154,11 @@ export function installDevSession(pathname: string): string | null {
   );
 
   const industry = readDevIndustry();
-  useAuthStore.getState().login(devUser(industry), { token: makeDevToken(industry) });
+  const token = makeDevToken(industry);
+  // middleware.ts reads the session cookie to open the portal's pages. No refresh token: there
+  // is no real session to renew.
+  await establishSession(token).catch(() => {});
+  useAuthStore.getState().login(devUser(industry), { token });
 
   // The login page would otherwise sit there looking signed out.
   return pathname === '/' || pathname.startsWith('/login') ? '/dashboard' : null;

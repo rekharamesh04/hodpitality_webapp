@@ -1,6 +1,25 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { isKnownRole } from '@/constants/roles';
+import { ID_COOKIE, clearedCookies } from '@/lib/session-cookies';
+import { contentSecurityPolicy, makeNonce } from '@/lib/csp';
+
+/**
+ * Lets a page request through with this response's Content-Security-Policy. The nonce is made
+ * fresh per request; Next.js reads it from the policy on the request and stamps it on the
+ * scripts it renders, and app/layout.tsx passes it to the one inline script of our own
+ * (next-themes). See lib/csp.ts.
+ */
+function pageResponse(request: NextRequest): NextResponse {
+  const nonce = makeNonce();
+  const policy = contentSecurityPolicy(nonce);
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('Content-Security-Policy', policy);
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set('Content-Security-Policy', policy);
+  return response;
+}
 
 // Routes that don't require authentication
 const publicRoutes = ['/login', '/forgot-password', '/reset-password', '/verify-otp'];
@@ -48,14 +67,26 @@ export function middleware(request: NextRequest) {
   }
   
   if (openRoutes.some((route) => pathname === route || pathname.startsWith(`${route}/`))) {
-    return NextResponse.next();
+    return pageResponse(request);
   }
 
   // Check if the route is public
   const isPublicRoute = publicRoutes.some(route => pathname.startsWith(route));
-  
+
+  // Where a sign-out lands (lib/session-client.ts SIGNED_OUT_PATH). The session cookies are
+  // HttpOnly, so the page that signed out could not delete them; clear them here, and show the
+  // login page rather than treating the old cookie as a live session and bouncing back.
+  if (pathname === '/login' && request.nextUrl.searchParams.has('signedOut')) {
+    const response = pageResponse(request);
+    for (const cookie of clearedCookies()) {
+      const { name, value, ...options } = cookie;
+      response.cookies.set(name, value, options);
+    }
+    return response;
+  }
+
   // Get auth token from cookie
-  const token = request.cookies.get('auth_token')?.value;
+  const token = request.cookies.get(ID_COOKIE)?.value;
   const session = readSession(token);
 
   // Already signed in with a live session → skip the login page. An expired one stays on the
@@ -68,11 +99,11 @@ export function middleware(request: NextRequest) {
   // app silently refreshes it on load (lib/axios.ts), and logs out if the refresh fails.
   if (!isPublicRoute && !session.valid && pathname !== '/') {
     const response = NextResponse.redirect(new URL('/login', request.url));
-    if (token) response.cookies.delete('auth_token');
+    if (token) response.cookies.delete(ID_COOKIE);
     return response;
   }
 
-  return NextResponse.next();
+  return pageResponse(request);
 }
 
 export const config = {
